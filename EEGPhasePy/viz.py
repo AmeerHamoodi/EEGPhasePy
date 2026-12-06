@@ -3,13 +3,17 @@ EEGPhasePy visualization module
 
 The visualization module consists of helper functions for plotting
 phase histograms and pre-trigger/post-trigger waveforms
+
+matplotlib is imported lazily inside each plotting function so that importing
+EEGPhasePy (or ``EEGPhasePy.estimators``) does not pull in pyplot or a GUI
+backend.
 '''
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
 import numpy as np
 import numpy.typing as npt
-import matplotlib.pyplot as plt
-from matplotlib.patches import Circle, PathPatch
-from matplotlib.path import Path
-from scipy.interpolate import RBFInterpolator
 
 from .utils.check import (
     _check_array_dimensions,
@@ -17,9 +21,40 @@ from .utils.check import (
     _check_type,
 )
 
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
+
+_UNIT_SCALES = {
+    'V': (1e6, 'μV'),
+    'mV': (1e3, 'μV'),
+    'uV': (1.0, 'μV'),
+    'μV': (1.0, 'μV'),
+}
+
+
+def _get_figure_and_axes(ax, **subplot_kw):
+    '''
+    Return ``(fig, ax)``. If ``ax`` is None, a new pyplot figure is created
+    (the caller owns it and should ``plt.close`` it when done); otherwise the
+    given axes and its parent figure are used.
+    '''
+    if ax is None:
+        import matplotlib.pyplot as plt
+        fig = plt.figure()
+        ax = fig.add_subplot(111, **subplot_kw)
+        return fig, ax
+    projection = subplot_kw.get('projection')
+    if projection is not None and getattr(ax, 'name', None) != projection:
+        raise ValueError(
+            "ax must be created with projection='%s'" % projection)
+    return ax.figure, ax
+
 
 def plot_topomap(topomap_data: npt.ArrayLike,
-                 positions: npt.ArrayLike) -> plt.Figure:
+                 positions: npt.ArrayLike,
+                 ax: Optional[Axes] = None) -> Figure:
     '''
     Plot the average voltage topography across trigger events
 
@@ -33,12 +68,19 @@ def plot_topomap(topomap_data: npt.ArrayLike,
     positions : array_like (n_channels, 2)
         The 2D location of each channel, in the same order as
         ``topomap_data`` columns
+    ax : matplotlib.axes.Axes | None
+        Axes to draw into. If None (default), a new pyplot figure is created;
+        close it with ``plt.close(fig)`` when done.
 
     Returns
     -------
-    figure : matplotlib.pyplot.Figure
-        The figure object for the average voltage topography
+    figure : matplotlib.figure.Figure
+        The figure containing the average voltage topography
     '''
+    from matplotlib.patches import Circle, PathPatch
+    from matplotlib.path import Path
+    from scipy.interpolate import RBFInterpolator
+
     topomap_data = _check_real_array(
         topomap_data, 'topomap_data', contents='voltage values')
     positions = _check_real_array(positions, 'positions',
@@ -82,7 +124,11 @@ def plot_topomap(topomap_data: npt.ArrayLike,
     outside_head = grid_x**2 + grid_y**2 > head_radius**2
     voltage_grid[outside_head] = np.nan
 
-    fig, ax = plt.subplots(figsize=(6, 5))
+    if ax is None:
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(6, 5))
+    else:
+        fig = ax.figure
     contour = ax.contourf(
         grid_x, grid_y, voltage_grid,
         levels=levels, cmap='RdYlBu_r', extend='both')
@@ -127,51 +173,95 @@ def plot_topomap(topomap_data: npt.ArrayLike,
 def plot_polar_histogram(phase_data: npt.ArrayLike,
                          bin_width=22.5,
                          color=(3/255, 148/255, 252/255),
-                         edge_color=(0/255, 98/255, 255/255)) -> plt.Figure:
+                         edge_color=(0/255, 98/255, 255/255),
+                         density=False,
+                         show_mean_vector=True,
+                         target_phase: Optional[float] = None,
+                         ax: Optional[Axes] = None) -> Figure:
     '''
     Plot the polar histogram for an array of phases
 
     Parameters
     -----------
-    phase_data : ndarray[float | int]
-        An array of floats containing the phases to construct a histogram out
-        of. Must be in radians
+    phase_data : array_like (n_phases,)
+        The phases to construct a histogram out of. Must be in radians
     bin_width : float | int
-        The width of the bin in degrees
+        The width of each bin in degrees. Must be > 0 and divide 360 evenly
+        (e.g. 10, 15, 22.5, 30, 45)
     color : color
-        The fill color of the histogram bars. Accepts any matplotlib color
-        format (named color, hex string, or RGB tuple). Defaults to blue.
+        The fill color of the histogram bars. Passed straight to matplotlib,
+        so any matplotlib color format is accepted (named color, hex string,
+        or RGB(A) tuple); invalid values raise matplotlib's ``ValueError``.
+        Defaults to blue.
     edge_color : color
-        The edge/outline color of the histogram bars. Accepts any matplotlib
-        color format. Defaults to dark blue.
+        The edge/outline color of the histogram bars. Same format as
+        ``color``. Defaults to dark blue.
+    density : bool
+        If True, bar heights are the proportion of phases in each bin (bars
+        sum to 1) instead of raw counts. Defaults to False
+    show_mean_vector : bool
+        If True (default), draw the mean resultant vector as an arrow whose
+        length is the resultant length R (scaled to the tallest bar) and
+        print R and the circular mean in the title
+    target_phase : float | None
+        If given (radians), mark the target phase with a dashed radial line
+    ax : matplotlib.projections.polar.PolarAxes | None
+        Polar axes to draw into. If None (default), a new pyplot figure is
+        created; close it with ``plt.close(fig)`` when done.
 
     Returns
     --------
-    figure : matplotlib.pyplot.Figure
-        The figure object for the polar histogram
+    figure : matplotlib.figure.Figure
+        The figure containing the polar histogram
     '''
     _check_type(phase_data, ['array'])
     _check_type(bin_width, ['int', 'float'])
+    _check_type(density, ['bool'])
+    _check_type(show_mean_vector, ['bool'])
+    if target_phase is not None:
+        _check_type(target_phase, ['int', 'float'])
 
     _check_array_dimensions(phase_data, [(1,)])
+    phase_data = _check_real_array(phase_data, 'phase_data',
+                                   contents='phases')
 
-    fig = plt.figure()
+    if not np.isfinite(bin_width) or bin_width <= 0:
+        raise ValueError('bin_width must be a positive, finite number')
+    n_bins = 360 / bin_width
+    if not np.isclose(n_bins, round(n_bins)):
+        raise ValueError(
+            'bin_width must divide 360 evenly (got %r, which gives %.3f '
+            'bins)' % (bin_width, n_bins))
+    n_bins = int(round(n_bins))
 
-    deg_phase = np.rad2deg(phase_data)
-    degrees_full_circle = [phase % 360 for phase in deg_phase]
+    degrees_full_circle = np.mod(np.rad2deg(phase_data), 360)
+    edges = np.linspace(0, 360, n_bins + 1)
+    counts, edges = np.histogram(degrees_full_circle, bins=edges)
+    heights = counts / max(counts.sum(), 1) if density else counts
+    centers = np.deg2rad((edges[:-1] + edges[1:]) / 2)
 
-    bin_size = bin_width
-    a, b = np.histogram(degrees_full_circle,
-                        bins=np.arange(0, 360+bin_size, bin_size))
-    centers = np.deg2rad(np.ediff1d(b) / 2 + b[:-1])
-
-    ax = fig.add_subplot(111, projection='polar')
-    ax.bar(centers, a, width=np.deg2rad(bin_size), bottom=0.0, alpha=0.8,
-           facecolor=color,
-           edgecolor=edge_color,
-           linewidth=2)
+    fig, ax = _get_figure_and_axes(ax, projection='polar')
+    ax.bar(centers, heights, width=np.deg2rad(bin_width), bottom=0.0,
+           alpha=0.8, facecolor=color, edgecolor=edge_color, linewidth=2)
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
+
+    r_max = np.max(heights) if len(heights) and np.max(heights) > 0 else 1
+
+    if target_phase is not None:
+        ax.plot([target_phase, target_phase], [0, r_max],
+                color='black', linestyle='--', linewidth=1.5,
+                label='Target phase')
+
+    if show_mean_vector and len(phase_data) > 0:
+        resultant = np.mean(np.exp(1j * phase_data))
+        r_length = np.abs(resultant)
+        mean_angle = np.angle(resultant)
+        ax.annotate('', xy=(mean_angle, r_length * r_max), xytext=(0, 0),
+                    arrowprops=dict(arrowstyle='->', color='black',
+                                    linewidth=2))
+        ax.set_title('R = %.2f, mean = %.1f°'
+                     % (r_length, np.rad2deg(mean_angle) % 360))
 
     return fig
 
@@ -181,10 +271,16 @@ def plot_waveform_average(waveforms: npt.ArrayLike,
                           t_trigger: int,
                           show_std=True,
                           color=(0/255, 98/255, 255/255),
-                          std_color=None) -> plt.Figure:
+                          std_color=None,
+                          units: Optional[str] = None,
+                          error='std',
+                          show_trigger=True,
+                          xlabel='Time (s)',
+                          ylabel: Optional[str] = None,
+                          title: Optional[str] = None,
+                          ax: Optional[Axes] = None) -> Figure:
     '''
-    Plot the average waveform and standard deviation as a highlight around the
-    mean waveform
+    Plot the average waveform with an error band around the mean
 
     Parameters
     ----------
@@ -196,45 +292,82 @@ def plot_waveform_average(waveforms: npt.ArrayLike,
     t_trigger : int
         The sample number that corresponds to `t = 0`
     show_std : bool
-        Defaults to True. Whether to show the standard deviation highlight
+        Defaults to True. Whether to show the error band (see ``error``)
     color : color
-        The color of the mean waveform line and (by default) the std shading.
-        Accepts any matplotlib color format (named color, hex string, or RGB
-        tuple). Defaults to blue.
+        The color of the mean waveform line and (by default) the error band.
+        Passed straight to matplotlib, so any matplotlib color format is
+        accepted; invalid values raise matplotlib's ``ValueError``.
     std_color : color | None
-        The color of the standard deviation shading. If None, uses ``color``.
-        Accepts any matplotlib color format.
+        The color of the error band. If None, uses ``color``.
+    units : 'V' | 'mV' | 'uV' | None
+        The units of ``waveforms``. Data in V or mV are converted to μV and
+        the y-axis is labelled in μV. If None (default), the data are plotted
+        unscaled and the y-axis is labelled "Amplitude". Units are never
+        guessed from the data.
+    error : 'std' | 'sem'
+        The error band: standard deviation (``ddof=1``) or standard error of
+        the mean. Defaults to 'std'
+    show_trigger : bool
+        If True (default), draw a dashed vertical line at t = 0
+    xlabel, ylabel, title : str | None
+        Axis labels and title. ``ylabel=None`` uses a label derived from
+        ``units``
+    ax : matplotlib.axes.Axes | None
+        Axes to draw into. If None (default), a new pyplot figure is created;
+        close it with ``plt.close(fig)`` when done.
 
     Returns
     --------
-    waveform_figure : matplotlib.pyplot.Figure
-        The waveform figure object
+    waveform_figure : matplotlib.figure.Figure
+        The figure containing the waveform plot
     '''
     _check_type(waveforms, ['array'])
     _check_type(show_std, ['bool'])
+    _check_type(show_trigger, ['bool'])
 
     _check_array_dimensions(waveforms, [(1, 1)])
+    waveforms = _check_real_array(waveforms, 'waveforms',
+                                  contents='voltage samples')
 
-    waveforms = np.array(waveforms)
-    if np.max(waveforms) < 5e-5:
-        waveform_data = waveforms * 1e6
+    if units is None:
+        scale, unit_label = 1.0, None
+    elif units in _UNIT_SCALES:
+        scale, unit_label = _UNIT_SCALES[units]
     else:
-        waveform_data = waveforms
+        raise ValueError("units must be one of %s or None, got %r"
+                         % (sorted(_UNIT_SCALES), units))
+    if error not in ('std', 'sem'):
+        raise ValueError("error must be 'std' or 'sem', got %r" % (error,))
+
+    waveform_data = waveforms * scale
+    n_trials = waveform_data.shape[0]
 
     mean_waveform = np.mean(waveform_data, axis=0)
-    waveform_std = np.std(waveform_data, axis=0)
+    if n_trials > 1:
+        spread = np.std(waveform_data, axis=0, ddof=1)
+        if error == 'sem':
+            spread = spread / np.sqrt(n_trials)
+    else:
+        spread = np.zeros_like(mean_waveform)
 
     time_data = (np.arange(len(mean_waveform)) - t_trigger) / fs
 
     _std_color = std_color if std_color is not None else color
 
-    fig = plt.figure()
-    ax = fig.add_subplot(111)
+    fig, ax = _get_figure_and_axes(ax)
     ax.plot(time_data, mean_waveform, color=color, alpha=1)
     if show_std:
-        ax.fill_between(time_data, mean_waveform - waveform_std, mean_waveform
-                        + waveform_std, alpha=0.2, color=_std_color)
-    ax.set_xlabel("Time (s)")
-    ax.set_ylabel("Amplitude (μV)")
+        ax.fill_between(time_data, mean_waveform - spread,
+                        mean_waveform + spread, alpha=0.2, color=_std_color)
+    if show_trigger:
+        ax.axvline(0, color='black', linestyle='--', linewidth=1)
+
+    if ylabel is None:
+        ylabel = ('Amplitude (%s)' % unit_label) if unit_label \
+            else 'Amplitude'
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    if title is not None:
+        ax.set_title(title)
 
     return fig

@@ -129,7 +129,7 @@ def run_etp_sim(target_phase, accuracy_target, tmin=0.1, tmax=0.1):
 polar_hist_fig, waveform_fig = run_etp_sim(target_phase=0, accuracy_target=0)
 
 # %% [markdown]
-# The polar histogram has a bin size of 22 and indicates the number of triggers that occurred in each phase bin.
+# The polar histogram has a bin size of 22.5° and indicates the number of triggers that occurred in each phase bin.
 # In general, the more tightly clustered the polar histogram appears, the more consistently a phase is being targeted.
 # Whereas, phase bin(s) in which the majority of triggers occur in, indicate the mean/mode of the phase being triggered at
 
