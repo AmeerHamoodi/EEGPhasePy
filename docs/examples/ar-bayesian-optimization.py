@@ -77,6 +77,7 @@ phastimate.optimize_parameters(training_signal, 'bayesian')
 window_i = 2*fs
 window_len = int(0.5*fs)
 window_step = int(0.06*fs)  # using a step of 60 ms
+isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
 
 triggers = []
 
@@ -85,6 +86,9 @@ while window_i + window_len < len(testing_signal):
 
     if phastimate.predict(window, 0, 15):
         triggers.append(window_i + window_len)
+        # refractory period: the next window ends one ISI after the trigger
+        window_i += isi
+        continue
 
     window_i += window_step
 

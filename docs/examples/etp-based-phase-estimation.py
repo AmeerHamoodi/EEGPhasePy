@@ -62,17 +62,30 @@ def run_etp_sim(target_phase, accuracy_target, tmin=0.1, tmax=0.1):
     window_i = 2*fs
     window_len = int(0.5*fs)
     window_step = int(0.06*fs)  # using a step of 60 ms
+    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
 
     triggers = []
+    next_allowed = 0  # earliest sample a new window may be used from
 
     while window_i + window_len < len(testing_signal):
-        window = testing_signal[window_i:window_i + window_len]
+        window_end = window_i + window_len
+
+        # refractory period: ignore windows until the ISI has elapsed
+        if window_end < next_allowed:
+            window_i += window_step
+            continue
+
+        window = testing_signal[window_i:window_end]
 
         # predict returns samples to wait after the window end
         samples_to_wait = etp.predict(window, target_phase)
-        trigger_sample = window_i + window_len + samples_to_wait
-        if trigger_sample < len(testing_signal):
+        trigger_sample = window_end + samples_to_wait
+
+        # a real-time system can only stimulate at or after the end of the
+        # window it predicted from, never in the past
+        if window_end <= trigger_sample < len(testing_signal):
             triggers.append(trigger_sample)
+            next_allowed = trigger_sample + isi
         window_i += window_step
 
     polar_hist_fig = etp.polar_histogram_from_triggers(
@@ -102,8 +115,15 @@ def run_etp_sim(target_phase, accuracy_target, tmin=0.1, tmax=0.1):
 # end of the window** before delivering the stimulus. In a real-time system, once
 # the current data window has been received, the system waits the returned number
 # of samples and then fires the stimulus. In simulation, the absolute trigger index
-# is ``window_start + window_len + samples_to_wait``. We target alpha peaks
-# first (``target_phase = 0``).
+# is ``window_start + window_len + samples_to_wait``. Only triggers at or after
+# the end of the window are kept, since a real-time system cannot stimulate in
+# the past.
+#
+# Real experiments space stimuli seconds apart, so the simulation also enforces a
+# 2 s inter-stimulus interval: after a trigger, windows are ignored until 2 s have
+# passed. Without it, the 60 ms window step would trigger on the same alpha cycle
+# several times and inflate the trigger count. We target alpha peaks first
+# (``target_phase = 0``).
 
 # %%
 polar_hist_fig, waveform_fig = run_etp_sim(target_phase=0, accuracy_target=0)
@@ -198,19 +218,30 @@ etp_rs.fit(training_signal_rs, min_ipi=int(fs_rs * 1/12))
 window_i_rs = 2 * fs_rs
 window_len_rs = int(2 * fs_rs)   # 1000 samples at 500 Hz
 window_step_rs = int(0.06 * fs_rs)  # ~60 ms step
+isi_rs = int(2 * fs_rs)  # minimum inter-stimulus interval of 2 s
 
 triggers_rs = []
+next_allowed_rs = 0
 
 while window_i_rs + window_len_rs < len(testing_signal_rs):
-    window = testing_signal_rs[window_i_rs:window_i_rs + window_len_rs]
+    window_end_rs = window_i_rs + window_len_rs
+
+    # refractory period: ignore windows until the ISI has elapsed
+    if window_end_rs < next_allowed_rs:
+        window_i_rs += window_step_rs
+        continue
+
+    window = testing_signal_rs[window_i_rs:window_end_rs]
 
     try:
         # predict returns samples to wait after the window end;
         # adjust the second argument to change the desired phase
         samples_to_wait = etp_rs.predict(window, 0)
-        trigger_sample = window_i_rs + window_len_rs + samples_to_wait
-        if trigger_sample < len(testing_signal_rs):
+        trigger_sample = window_end_rs + samples_to_wait
+        # only keep triggers that are not in the past
+        if window_end_rs <= trigger_sample < len(testing_signal_rs):
             triggers_rs.append(trigger_sample)
+            next_allowed_rs = trigger_sample + isi_rs
     except RuntimeError:
         pass  # no peaks found in window, skip
 
