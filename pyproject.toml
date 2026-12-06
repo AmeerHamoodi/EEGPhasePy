@@ -8,6 +8,7 @@ version = "0.0.8"
 authors = [
   { name="Ameer Hamoodi", email="hamoodia@mcmaster.ca" },
   { name="Christian Brodbeck", email="brodbecc@mcmaster.ca"},
+  { name="Ammar Ali", email="ali444@mcmaster.ca"},
   { name="Mustaali Hussain", email="hussam55@mcmaster.ca"},
   { name="Aimee Nelson", email="nelsonaj@mcmaster.ca"}
 ]
@@ -24,9 +25,29 @@ dependencies = [
   "matplotlib >= 3.8",
   "numpy >= 1.26,<3",
   "scipy >= 1.11",
-  "statsmodels >= 0.14",
+]
+
+[project.optional-dependencies]
+# PHASTIMATE.optimize_parameters
+optimize = [
   "pygad >= 3.5.0",
-  "bayesian-optimization >= 3.1.0"
+  "bayesian-optimization >= 3.1.0",
+]
+test = [
+  "pytest",
+  "pytest-cov",
+  "mne",
+  "eegphasepy[optimize]",
+]
+docs = [
+  "sphinx",
+  "sphinxcontrib-bibtex",
+  "sphinx-rtd-theme",
+  "nbsphinx",
+  "sphinx-gallery",
+  "openneuro-py >= 2026.4.1",
+  "mne",
+  "eegphasepy[optimize]",
 ]
 
 [tool.setuptools.packages.find]

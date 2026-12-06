@@ -13,19 +13,18 @@ git checkout -b my-feature
 
 ## Setting up your environment
 
-Create and activate a Python virtual environment, then install the package dependencies:
+Create and activate a Python virtual environment, then install the package in editable mode with the test dependencies:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
+pip install -e ".[test]"
 ```
 
 To also work on the documentation, install the docs dependencies:
 
 ```bash
-pip install -r docs/requirements.txt
+pip install -e ".[docs]"
 ```
 
 ## Running the tests
