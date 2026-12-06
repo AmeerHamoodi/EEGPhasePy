@@ -80,6 +80,7 @@ def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
     window_i = 2*fs
     window_len = int(0.5*fs)
     window_step = int(0.002*fs)  # using a step of 2 ms
+    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
 
     triggers = []
 
@@ -89,8 +90,9 @@ def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
         # the third parameter in `epn.predict` indicates the tolerance in degrees
         if epn.predict(window, target_phase, tolerance):
             triggers.append(window_i + window_len)
-            # skip ahead so that triggers aren't delivered back-to-back
-            window_i += window_len
+            # refractory period: the next window ends one ISI after the trigger
+            window_i += isi
+            continue
 
         window_i += window_step
 
@@ -208,6 +210,7 @@ epn_rs.fit(training_signal_rs, random_state=0)
 window_i_rs = 2 * fs_rs
 window_len_rs = int(0.5 * fs_rs)
 window_step_rs = int(0.002 * fs_rs)
+isi_rs = int(2 * fs_rs)  # minimum inter-stimulus interval of 2 s
 
 triggers_rs = []
 
@@ -216,7 +219,9 @@ while window_i_rs + window_len_rs < len(testing_signal_rs):
 
     if epn_rs.predict(window, 0, 10):
         triggers_rs.append(window_i_rs + window_len_rs)
-        window_i_rs += window_len_rs
+        # refractory period: the next window ends one ISI after the trigger
+        window_i_rs += isi_rs
+        continue
 
     window_i_rs += window_step_rs
 

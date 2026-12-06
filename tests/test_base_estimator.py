@@ -88,7 +88,8 @@ def test_estimator_get_phase_at_triggers():
         [np.zeros(1000), [1, 2, 3, 4], True],
         [np.zeros(1000), [1, 2, 3, 4], True, 1],
         [np.zeros(1000), [1, 2, 3, 4], True, True],
-        [np.sin(2 * np.pi * 5 * np.arange(0, 2, 1/500)), [125, 225]],
+        [np.sin(2 * np.pi * 5 * np.arange(0, 2, 1/500)), [125, 225], False,
+         False],
         [np.sin(2 * np.pi * 5 * np.arange(0, 2, 1/500)), [238, 338, 438], True],
         [np.sin(2 * np.pi * 5 * np.arange(0, 2, 1/500)),
          [238, 121, 221], True, True],
@@ -131,11 +132,14 @@ def test_estimator_get_phase_at_triggers():
 
 
 def test_estimator_compute_phase_stats():
+    # local generator so the noise does not depend on test ordering. Seed 123
+    # reproduces the draw this test was written against
+    rng = np.random.RandomState(123)
     phase_param_sets = [
         [np.sin(2 * np.pi * 5 * np.arange(0, 10, 1/500)),
          [75, 175, 275, 375, 475, 575]],
         [np.sin(2 * np.pi * 5 * np.arange(0, 2, 1/500)) +
-         np.random.normal(0, 1, size=1000), [75, 175, 275]],
+         rng.normal(0, 1, size=1000), [75, 175, 275]],
     ]
 
     trigger_param_outputs = [
