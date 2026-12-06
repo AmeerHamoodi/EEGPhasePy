@@ -4,7 +4,7 @@ Bayesian optimization of PHASTIMATE parameters
 '''
 
 # %% [markdown]
-# It may be ideal in certain circumstances to systematically optimize the parameters involved in the PHASTIMATE toolbox. For instance, you may be dealing with a population known to contain a large degree of inter-individual variability in the SNR of your target frequency band. Thus, the PHASTIMATE parameters that work for one individual may not work well for another. You can optptimize the `window_edge` and `ar_order` parameters of PHASTIMATE to tailor the algorithm on an inter-individual basis.
+# It may be ideal in certain circumstances to systematically optimize the parameters involved in the PHASTIMATE toolbox. For instance, you may be dealing with a population known to contain a large degree of inter-individual variability in the SNR of your target frequency band. Thus, the PHASTIMATE parameters that work for one individual may not work well for another. You can optimize the `window_edge` and `ar_order` parameters of PHASTIMATE to tailor the algorithm on an inter-individual basis.
 #
 # A brief explanation of each parameter: `window_edge` is the number of milliseconds of signal to remove after bandpass filtering. If you are using higher order filters, there will be greater edge effects and as a result more signal will need to be removed, hence a larger `window_edge` would be necessary,
 # :cite:t:`Zrenner2020-zb` showed that adjusting `window_edge` can improve performance of EEG phase estimation on a participant-by-participant basis, which is why the study implemented genetic optimization of `window_edge`.
@@ -13,30 +13,36 @@ Bayesian optimization of PHASTIMATE parameters
 # Below we showcase how this can be done in EEGPhasePy using Bayesian optimization. If you use this algorithm please cite the BayesianOptimization library (https://github.com/bayesian-optimization/BayesianOptimization)
 #
 # The primary difference between genetic optimization and bayesian optimization is that this form of optimization does appear to result in slightly better optimization than genetic optimization. It is included to provide the user with options
-# around which method of optimization they should use for AR phase estimation.  Please see https://github.com/bayesian-optimization/BayesianOptimization for information on how Bayesian optmization works.
+# around which method of optimization they should use for AR phase estimation.  Please see https://github.com/bayesian-optimization/BayesianOptimization for information on how Bayesian optimization works.
 
 # %%
 from EEGPhasePy.estimators import PHASTIMATE
+import logging
 import sys
 import numpy as np
 import scipy.signal as signal
 
 sys.path.append("../../..")
 
+# optimize_parameters reports progress through Python's logging module
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
 
 # %% [markdown]
-# Generate the simulated training and testing EEG data
+# Generate the simulated training and testing EEG data. We use 30 s of training data to keep this
+# example fast; a few minutes of resting-state EEG is more typical in practice.
 
 # %%
+rng = np.random.default_rng(0)
+
 fs = 2000
-time_data = np.arange(0, 90, 1/fs)
+training_time = np.arange(0, 30, 1/fs)
+testing_time = np.arange(0, 90, 1/fs)
 
-training_signal_clean = np.sin(2 * np.pi * 10 * time_data)
-training_signal = training_signal_clean + \
-    np.random.normal(0, 2, len(time_data))
-
-testing_signal_clean = np.sin(2 * np.pi * 10 * time_data)
-testing_signal = testing_signal_clean + np.random.normal(0, 2, len(time_data))
+training_signal = np.sin(2 * np.pi * 10 * training_time) + \
+    rng.normal(0, 2, len(training_time))
+testing_signal = np.sin(2 * np.pi * 10 * testing_time) + \
+    rng.normal(0, 2, len(testing_time))
 
 # %% [markdown]
 # Define the real-time and ground-truth alpha bandpass filters.
@@ -60,24 +66,47 @@ gt_filter = signal.firwin(300, [8, 12], fs=fs, pass_zero=False)
 phastimate = PHASTIMATE(rt_filter, gt_filter, fs)
 
 # %% [markdown]
-# Now we will run the bayesian optimization algorithm using the `optimize_parameters` method with the `method` argument being set to bayesian. This method will update the `window_edge` and `ar_order` that result in the phase estimation accuracy
-
-# All PHASTIMATE optimizations have a `window_edge` range of: 5ms to min(60ms, `window_len` / 8) and an `ar_order` range of: 1 to 0.1 * `sampling_rate`.
+# Now we will run the Bayesian optimization algorithm using the `optimize_parameters` method with the `method` argument set to
+# ``"bayesian"``. Once the search finishes, it sets `window_edge` and `ar_order` to the best values found and returns a summary.
+#
+# Both optimizers share the same search space, simulation and objective, so their results are
+# directly comparable. By default ``window_edge`` is searched from 5 ms to min(60 ms, ``window_len`` / 8)
+# and ``ar_order`` from 1 to min(10 % of ``sampling_rate``, the samples left after removing the largest edge, minus 1).
+# Both ranges can be changed with ``edge_bounds`` and ``ar_order_bounds``.
+#
+# By default each candidate is scored with ``objective="phase_error"``: the phase is estimated at every
+# step of a pseudo-real-time simulation (every 20 ms by default) and compared with the ground-truth
+# phase, giving ``1 - mean absolute circular error / 180°`` (1 is perfect, 0.5 is chance). Because every
+# window counts, this is much less noisy than scoring only the windows that trigger. To tune for a
+# specific target phase instead, use ``objective="trigger_accuracy"`` with ``target_phase`` (in degrees).
+#
+# ``validation_split=0.25`` holds out the last quarter of the training data. The search never sees it, so
+# ``validation_score`` is an unbiased estimate of how well the chosen parameters generalize, unlike
+# ``score``, which is measured on the data used to pick them.
 
 # %% [markdown]
 # .. note::
-#    Keep in mind that running these optimizations is very time consuming. It can take over 10 minutes to run the optimization.
+#    The defaults (``init_points=10``, ``n_iter=90``) score about 100 candidates. Each evaluation simulates the whole
+#    recording, so a full run takes a few minutes on a few minutes of data. To keep the documentation build fast, this
+#    example uses a smaller budget; ``random_state`` makes the run reproducible.
 
 # %%
-phastimate.optimize_parameters(training_signal, 'bayesian')
+result = phastimate.optimize_parameters(
+    training_signal, 'bayesian',
+    validation_split=0.25,
+    init_points=5, n_iter=15,
+    random_state=0)
+print(result)
 
-# After completing the optimization, the `window_edge` and `ar_order` are automatically updated to the optimal values.
+# %% [markdown]
+# Finally, we use the optimized estimator in a pseudo-real-time simulation on separate testing data.
 
 # %%
 window_i = 2*fs
 window_len = int(0.5*fs)
 window_step = int(0.06*fs)  # using a step of 60 ms
 isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
+isi_jitter = int(0.1*fs)  # random 0-100 ms ISI jitter, as in real experiments
 
 triggers = []
 
@@ -87,10 +116,13 @@ while window_i + window_len < len(testing_signal):
     if phastimate.predict(window, 0, 15):
         triggers.append(window_i + window_len)
         # refractory period: the next window ends one ISI after the trigger
-        window_i += isi
+        window_i += isi + rng.integers(0, isi_jitter)
         continue
 
     window_i += window_step
+
+print("Accuracy on the testing signal:",
+      phastimate.phase_accuracy_from_triggers(testing_signal, triggers, 0))
 
 polar_hist_fig = phastimate.polar_histogram_from_triggers(
     testing_signal, triggers)
