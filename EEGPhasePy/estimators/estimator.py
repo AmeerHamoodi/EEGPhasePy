@@ -3,7 +3,7 @@ import numpy as np
 import numpy.typing as npt
 import scipy.signal as signal
 import scipy.stats as stats
-import matplotlib
+import matplotlib.figure
 from typing import Optional, Union
 
 from ..utils.check import (
@@ -608,7 +608,7 @@ class Estimator:
                                              triggers: npt.ArrayLike,
                                              tmin: float,
                                              tmax: float) -> \
-            matplotlib.pyplot.Figure:
+            matplotlib.figure.Figure:
         '''
         Plot mean waveform and standard deviation highlight from a set of
         triggers
@@ -628,7 +628,7 @@ class Estimator:
 
         Returns
         --------
-        waveform_avg_plot: matplotlib.pyplot.Figure
+        waveform_avg_plot: matplotlib.figure.Figure
             The pyplot figure of the average waveform
         '''
         fs = self.sampling_rate
@@ -649,7 +649,7 @@ class Estimator:
     def polar_histogram_from_triggers(self,
                                       data: npt.ArrayLike,
                                       triggers: npt.ArrayLike) -> \
-            matplotlib.pyplot.Figure:
+            matplotlib.figure.Figure:
         '''
         Plot polar histogram from trigger samples and raw EEG data
 
@@ -662,7 +662,7 @@ class Estimator:
 
         Returns
         --------
-        polar_histogram_figure : matplotlib.pyplot.Figure
+        polar_histogram_figure : matplotlib.figure.Figure
             The pyplot figure of the polar histogram
         '''
         phase_data = self.get_phase_from_triggers(
@@ -674,7 +674,7 @@ class Estimator:
                                    data: npt.ArrayLike,
                                    triggers: npt.ArrayLike,
                                    positions: npt.ArrayLike) -> \
-            matplotlib.pyplot.Figure:
+            matplotlib.figure.Figure:
         '''
         Plot the average voltage topography at trigger samples
 
@@ -690,7 +690,7 @@ class Estimator:
 
         Returns
         -------
-        topomap_figure : matplotlib.pyplot.Figure
+        topomap_figure : matplotlib.figure.Figure
             The pyplot figure of the average voltage topography
         '''
         data = _check_real_array(data, 'data', contents='voltage samples')
