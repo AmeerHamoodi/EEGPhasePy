@@ -28,6 +28,28 @@ class PHASTIMATE(Estimator):
     PHASTIMATE also comes with genetic optimization for the phase estimation
     algorithms including order and window_edge. Our implementation of
     PHASTIMATE does not include optimization over filter parameters.
+
+    Parameters
+    ----------
+    real_time_filter
+        Filter parameters for filter to apply for predicting phase.
+        Accounts for FIR or IIR filters
+    ground_truth_filter
+        Filter parameters for identifying "true" phase. See
+        :cite:t:Zrenner2020-zb for an in-depth discussion
+        on "true" phase. Accounts for FIR or IIR filters
+    sampling_rate : int
+        Original sampling rate of data.
+    window_len : int
+        Window length in ms. Optional parameter to specify window length
+        to run pseudo-real-time simulations or to train `window_len`
+        dependent models with. This should match whatever is used in
+        real-time
+    window_edge : int
+        Window edge to remove in ms. Optional parameter to specify edge to
+        remove after applying `real_time_filter`
+    ar_order : int
+        The order for the auto-regressive model
     '''
 
     def __init__(self, real_time_filter: npt.ArrayLike,

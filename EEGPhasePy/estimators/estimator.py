@@ -44,6 +44,28 @@ class Estimator:
       ``scipy.signal`` filter design functions with ``output='sos'``. SOS is
       recommended for IIR filters: high-order IIR filters in (numerator,
       denominator) form are numerically unstable and are rejected.
+
+      Parameters
+      ----------
+      real_time_filter
+          Filter parameters for filter to apply for predicting phase.
+          A 1D FIR numerator, a 2-row (numerator, denominator) array, or
+          an (n_sections, 6) array of second-order sections. Use
+          second-order sections for IIR filters
+      ground_truth_filter
+          Filter parameters for identifying "true" phase. See
+          :cite:t:Zrenner2020-zb for an in-depth discussion
+          on "true" phase. Same formats as ``real_time_filter``
+      sampling_rate : int
+          Original sampling rate of data.
+      window_len : int
+          Window length in ms. Optional parameter to specify window length
+          to run pseudo-real-time simulations or to train `window_len`
+          dependent models with. This should match whatever is used in
+          real-time
+      window_edge : int
+          Window edge to remove in ms. Optional parameter to specify edge to
+          remove after applying `real_time_filter`
     '''
 
     def __init__(self,

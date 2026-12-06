@@ -41,6 +41,37 @@ class EPN(Estimator):
 
     This implementation is written in NumPy and does not require a deep
     learning framework.
+
+    Parameters
+    ----------
+    real_time_filter
+        Filter parameters for the target frequency band. EPN does not
+        filter the window before estimating phase, so this filter is only
+        used by
+        :py:meth:`~EEGPhasePy.estimators.Estimator.check_power_threshold`.
+        Accounts for FIR or IIR filters
+    ground_truth_filter
+        Filter parameters for identifying "true" phase. Used to create the
+        training targets when fitting EPN. See :cite:t:`Zrenner2020-zb`
+        for an in-depth discussion on "true" phase. Accounts for FIR or
+        IIR filters
+    sampling_rate : int
+        Original sampling rate of data.
+    window_len : 500 | int
+        Window length in ms. This sets the number of samples the network
+        takes as input, so it should match the window used in real-time
+    window_edge : 40 | int
+        Window edge to remove in ms. EPN does not use this for phase
+        estimation; it is only used by
+        :py:meth:`~EEGPhasePy.estimators.Estimator.check_power_threshold`
+    pool_len : 26 | int
+        Length of the average pooling kernel in ms. 26 ms corresponds to
+        the 13 sample kernel used by :cite:t:`Liu2025-epn` at 500 Hz
+    hidden_size : 500 | int
+        Number of units in the hidden fully connected layer
+    dropout : 0.9 | float
+        Probability of dropping each hidden unit during training. Must be
+        in the range [0, 1). Dropout is not applied when estimating phase
     '''
 
     def __init__(self,

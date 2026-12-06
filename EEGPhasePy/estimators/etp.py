@@ -23,6 +23,25 @@ class ETP(Estimator):
     Briefly, this EEG phase estimation model works by estimating the average
     inter-peak interval for the target EEG band. In real-time, ETP predicts
     the next time the target phase will occur at (:math:`T_{adj}`)
+
+    Parameters
+    ----------
+    real_time_filter
+        Filter parameters for filter to apply for predicting phase.
+        Accounts for FIR or IIR filters
+    ground_truth_filter
+        Filter parameters for identifying "true" phase. Used
+        to fit ETP. See :cite:t:Zrenner2020-zb for an
+        in-depth discussion on "true" phase. Accounts for FIR
+        or IIR filters
+    sampling_rate : int
+        Original sampling rate of data.
+    window_len : 500 | int
+        Window length in ms. Optional parameter to specify window length
+        to train ETP with. This should match whatever is used in real-time
+    window_edge : 40 | int
+        Window edge to remove in ms. Optional parameter to specify edge to
+        remove after applying real_time_filter
     '''
 
     def __init__(self,
