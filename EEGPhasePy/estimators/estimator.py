@@ -156,7 +156,7 @@ class Estimator(abc.ABC):
                  ground_truth_filter: npt.ArrayLike,
                  sampling_rate: int,
                  window_len: int = 500,
-                 window_edge: int = 40):
+                 window_edge: int = 40) -> None:
         '''
         Base model for all phase estimators. This class contains the helper
         functions, validation and base parameters needed for all estimators.

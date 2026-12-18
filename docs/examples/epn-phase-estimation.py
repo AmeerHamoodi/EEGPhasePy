@@ -8,19 +8,15 @@ Alpha phase estimation using EPN
 # If you use EPN in your research, please cite :cite:t:`Liu2025-epn`.
 #
 # Two examples are provided: one using a simulated alpha signal and one using real resting state EEG from OpenNeuro dataset ds004504 (eyes-closed resting state, 500 Hz).
-# Installation of mne and openneuro are necessary for this tutorial.
+# The resting-state recording is included with the examples, so no extra downloads are needed.
 
 # %%
 from EEGPhasePy.estimators import EPN
 from EEGPhasePy.simulation import simulate
-import sys
 import numpy as np
 import scipy.signal as signal
 import matplotlib.pyplot as plt
-import mne
-import openneuro
 
-sys.path.append("../../..")
 
 
 # %% [markdown]
@@ -143,31 +139,26 @@ polar_hist_fig, waveform_fig = run_epn_sim(
 # ``ds004504`` — *"A dataset of EEG recordings from: Alzheimer's disease,
 # Frontotemporal dementia and Healthy subjects"*. We will use the eyes-closed resting state recording from subject 1 (sub-001).
 #
-# The recording is ~10 minutes long at 500 Hz, which is the same sampling rate used by :cite:t:`Liu2025-epn`.
+# The recording is ~10 minutes long at 500 Hz. To keep the documentation build
+# independent of OpenNeuro, the O1 channel is included with EEGPhasePy's
+# examples (``ds004504_sub-001_O1.npz``; the dataset is CC0). To use the full
+# recording, download it with ``openneuro-py`` and load the EEGLAB ``.set``
+# file with MNE:
 #
-# We download only subject 1's files using ``openneuro-py``, then load the
-# EEGLAB ``.set`` file with MNE.
+# .. code-block:: python
+#
+#    openneuro.download(dataset='ds004504', tag='1.0.8', target_dir='ds004504',
+#                       include=['sub-001'])
+#    raw = mne.io.read_raw_eeglab(
+#        'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set', preload=True)
+#    rs_signal = raw.get_data(picks=['O1'])[0]
 
 # %%
-openneuro.download(
-    dataset='ds004504',
-    tag='1.0.8',
-    target_dir='ds004504',
-    include=['sub-001']
-)
-
-# %%
-raw_rs = mne.io.read_raw_eeglab(
-    'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set',
-    preload=True,
-    verbose=False
-)
-
-fs_rs = int(raw_rs.info['sfreq'])  # 500 Hz
+recording = np.load('ds004504_sub-001_O1.npz')
+fs_rs = int(recording['sfreq'])  # 500 Hz
 
 # We will perform estimation from O1 since it tends to have prominent alpha activity
-raw_rs.pick_channels(['O1'])
-rs_signal = raw_rs.get_data()[0]
+rs_signal = recording['data'].astype(float)
 
 # %% [markdown]
 # Define the alpha bandpass filters for 500 Hz. Since we have access to the full recording when applying the ground truth filter, we can use a high order filter.

@@ -14,10 +14,20 @@ authors = [
 ]
 description = "A toolkit for EEG phase estimation"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
+    "Typing :: Typed",
 ]
 license = "BSD-3-Clause"
 license-files = ["LICENCE.md"]
@@ -39,13 +49,13 @@ test = [
   "mne",
   "eegphasepy[optimize]",
 ]
+# exact versions used to build the published docs are pinned in
+# docs/requirements.txt
 docs = [
   "sphinx",
   "sphinxcontrib-bibtex",
   "sphinx-rtd-theme",
-  "nbsphinx",
   "sphinx-gallery",
-  "openneuro-py >= 2026.4.1",
   "mne",
   "eegphasepy[optimize]",
 ]
@@ -53,6 +63,11 @@ docs = [
 [tool.setuptools.packages.find]
 include = ["EEGPhasePy*"]
 
+[tool.setuptools.package-data]
+EEGPhasePy = ["py.typed"]
+
 [project.urls]
 Homepage = "https://github.com/AmeerHamoodi/EEGPhasePy"
+Documentation = "https://eegphasepy.readthedocs.io"
+Source = "https://github.com/AmeerHamoodi/EEGPhasePy"
 Issues = "https://github.com/AmeerHamoodi/EEGPhasePy/issues"

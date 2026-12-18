@@ -50,7 +50,7 @@ class ETP(Estimator):
                  ground_truth_filter: npt.ArrayLike,
                  sampling_rate: int,
                  window_len: int = 500,
-                 window_edge: int = 40):
+                 window_edge: int = 40) -> None:
         '''
         Construct a model for the educated-temporal-prediction (ETP) model of
         phase estimation :cite:t:`Shirinpour2020-ef`
@@ -83,7 +83,8 @@ class ETP(Estimator):
         self.period = None
 
     def fit(self, training_data: npt.ArrayLike, min_ipi: int,
-            ipi_duration: Union[int, float] = 90, n_windows: int = 255):
+            ipi_duration: Union[int, float] = 90,
+            n_windows: int = 255) -> 'ETP':
         '''
         Estimates ideal tadj for training data and updates self object with
         new tadj.

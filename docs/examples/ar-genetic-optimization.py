@@ -18,11 +18,9 @@ Genetic optimization of PHASTIMATE parameters
 from EEGPhasePy.estimators import PHASTIMATE
 from EEGPhasePy.simulation import simulate
 import logging
-import sys
 import numpy as np
 import scipy.signal as signal
 
-sys.path.append("../../..")
 
 # optimize_parameters reports progress through Python's logging module
 logging.basicConfig(level=logging.INFO, format="%(message)s")

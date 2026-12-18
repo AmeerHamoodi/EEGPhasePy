@@ -81,7 +81,7 @@ class EPN(Estimator):
                  window_edge: int = 40,
                  pool_len: int = 26,
                  hidden_size: int = 500,
-                 dropout: Union[float, int] = 0.9):
+                 dropout: Union[float, int] = 0.9) -> None:
         '''
         Construct a model for the EEG Phase Prediction Network (EPN)
         :cite:t:`Liu2025-epn`
@@ -249,7 +249,7 @@ class EPN(Estimator):
             validation_fraction: Union[float, int] = 0,
             patience: Optional[int] = None,
             random_state: Optional[int] = None,
-            verbose: bool = False):
+            verbose: bool = False) -> 'EPN':
         '''
         Train the network on resting-state EEG and update self with the
         trained weights. Calling `fit` again retrains the network from

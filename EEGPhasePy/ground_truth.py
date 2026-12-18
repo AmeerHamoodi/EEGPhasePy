@@ -78,7 +78,7 @@ class EnsembleGroundTruth:
     '''
 
     def __init__(self, filters: Sequence[npt.ArrayLike],
-                 weights: Optional[npt.ArrayLike] = None):
+                 weights: Optional[npt.ArrayLike] = None) -> None:
         if not isinstance(filters, (list, tuple)):
             raise TypeError(
                 'filters must be a list or tuple of filters, so that it '

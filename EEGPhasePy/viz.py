@@ -10,7 +10,7 @@ backend.
 '''
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 import numpy as np
 import numpy.typing as npt
@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
+#: Any color matplotlib accepts: a name, hex string or RGB(A) tuple
+ColorType = Any
+
 
 _UNIT_SCALES = {
     'V': (1e6, 'μV'),
@@ -34,7 +37,8 @@ _UNIT_SCALES = {
 }
 
 
-def _get_figure_and_axes(ax, **subplot_kw):
+def _get_figure_and_axes(ax: Optional[Axes],
+                         **subplot_kw) -> Tuple[Figure, Axes]:
     '''
     Return ``(fig, ax)``. If ``ax`` is None, a new pyplot figure is created
     (the caller owns it and should ``plt.close`` it when done); otherwise the
@@ -169,11 +173,11 @@ def plot_topomap(topomap_data: npt.ArrayLike,
 
 
 def plot_polar_histogram(phase_data: npt.ArrayLike,
-                         bin_width=22.5,
-                         color=(3/255, 148/255, 252/255),
-                         edge_color=(0/255, 98/255, 255/255),
-                         density=False,
-                         show_mean_vector=True,
+                         bin_width: float = 22.5,
+                         color: ColorType = (3/255, 148/255, 252/255),
+                         edge_color: ColorType = (0/255, 98/255, 255/255),
+                         density: bool = False,
+                         show_mean_vector: bool = True,
                          target_phase: Optional[float] = None,
                          ax: Optional[Axes] = None) -> Figure:
     '''
@@ -262,13 +266,13 @@ def plot_polar_histogram(phase_data: npt.ArrayLike,
 def plot_waveform_average(waveforms: npt.ArrayLike,
                           fs: int,
                           t_trigger: int,
-                          show_std=True,
-                          color=(0/255, 98/255, 255/255),
-                          std_color=None,
+                          show_std: bool = True,
+                          color: ColorType = (0/255, 98/255, 255/255),
+                          std_color: Optional[ColorType] = None,
                           units: Optional[str] = None,
-                          error='std',
-                          show_trigger=True,
-                          xlabel='Time (s)',
+                          error: str = 'std',
+                          show_trigger: bool = True,
+                          xlabel: Optional[str] = 'Time (s)',
                           ylabel: Optional[str] = None,
                           title: Optional[str] = None,
                           ax: Optional[Axes] = None) -> Figure:

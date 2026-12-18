@@ -7,7 +7,7 @@ everywhere: ``"<name> must be ..."``. Numbers are accepted as any
 anything ``numpy.asarray`` turns into a real numeric array.
 '''
 from numbers import Integral, Real
-from typing import Any, Optional, Sequence
+from typing import Any, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -177,7 +177,7 @@ def _check_choice(value: Any, name: str, choices: Sequence[str]) -> str:
     return value
 
 
-def _filter_form(coefficients):
+def _filter_form(coefficients: np.ndarray) -> Optional[str]:
     '''
     Classify a validated coefficient array as FIR, (b, a) or SOS.
 
@@ -208,7 +208,9 @@ def _filter_form(coefficients):
     return None
 
 
-def _check_filter_coefficients(value, name='real_time_filter'):
+def _check_filter_coefficients(
+        value: Any,
+        name: str = 'real_time_filter') -> Tuple[np.ndarray, int, int]:
     '''
     Validate FIR, (numerator, denominator) or second-order-sections (SOS)
     filter coefficients, and check that IIR filters are stable.
@@ -269,7 +271,8 @@ def _check_filter_coefficients(value, name='real_time_filter'):
     return coefficients, numerator_length, denominator_length
 
 
-def _check_triggers(value, n_samples, name='triggers'):
+def _check_triggers(value: Any, n_samples: int,
+                    name: str = 'triggers') -> np.ndarray:
     '''
     Validate trigger sample indices against a recording length.
 

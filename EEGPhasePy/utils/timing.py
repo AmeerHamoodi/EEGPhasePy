@@ -1,7 +1,7 @@
 import time
 
 
-def precise_sleep(duration):
+def precise_sleep(duration: float) -> None:
     """
     Sleep for a low-jitter duration in seconds.
 

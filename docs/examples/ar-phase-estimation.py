@@ -7,11 +7,9 @@ Alpha phase estimation using PHASTIMATE
 # %%
 from EEGPhasePy.estimators import PHASTIMATE
 from EEGPhasePy.simulation import simulate
-import sys
 import numpy as np
 import scipy.signal as signal
 
-sys.path.append("../../..")
 
 
 # %% [markdown]

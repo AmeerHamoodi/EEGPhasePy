@@ -111,6 +111,6 @@ that is at least that far in the future.
    polar_hist_fig = etp.polar_histogram_from_triggers(testing_signal, triggers)
    waveform_fig = etp.plot_mean_std_waveform_from_triggers(testing_signal, triggers, tmin=0.1, tmax=0.1)
 
-ETP-based phase estimation 
-----------
+Examples
+--------
 .. minigallery:: ../examples/etp-*

@@ -1,6 +1,7 @@
 import importlib
 import logging
 import math
+from types import ModuleType
 
 import numpy as np
 import numpy.typing as npt
@@ -26,7 +27,7 @@ _OBJECTIVES = ("phase_error", "trigger_accuracy")
 _FILTER_CHUNK = 1024
 
 
-def _import_optional(module: str, package: str):
+def _import_optional(module: str, package: str) -> ModuleType:
     '''
     Import an optional dependency, pointing to the ``optimize`` extra if it
     is missing
@@ -90,7 +91,7 @@ class PHASTIMATE(Estimator):
                  sampling_rate: int,
                  window_len: int = 500,
                  window_edge: int = 40,
-                 ar_order: int = 30):
+                 ar_order: int = 30) -> None:
         '''
         Constructor for PHASTIMATE class
 
@@ -208,7 +209,8 @@ class PHASTIMATE(Estimator):
 
     @staticmethod
     def _ar_forecast(data: npt.ArrayLike,
-                     ar_params: npt.ArrayLike, steps=10) -> np.ndarray:
+                     ar_params: npt.ArrayLike,
+                     steps: int = 10) -> np.ndarray:
         """
         Forecast future values from an AR process.
 
@@ -293,7 +295,9 @@ class PHASTIMATE(Estimator):
         ar_high = int(min(0.1 * self.sampling_rate, n_usable - 1))
         return (edge_low, edge_high), (1, ar_high)
 
-    def _check_bounds(self, edge_bounds, ar_order_bounds):
+    def _check_bounds(self, edge_bounds: Optional[Tuple[int, int]],
+                      ar_order_bounds: Optional[Tuple[int, int]]) \
+            -> Tuple[Tuple[int, int], Tuple[int, int]]:
         default_edge, default_ar = self._default_bounds()
         edge_bounds = default_edge if edge_bounds is None else edge_bounds
         ar_order_bounds = default_ar if ar_order_bounds is None \
