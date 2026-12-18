@@ -162,7 +162,8 @@ def run_etp_sim(power_threshold=None):
         windows_passing_power += 1
 
         try:
-            samples_to_wait = etp_rs.predict(window, target_phase=0)
+            samples_to_wait = etp_rs.predict(
+                window, target_phase=0).samples_until_target
             trigger_sample = (
                 window_i + window_len_rs + samples_to_wait)
             if 0 <= trigger_sample < len(testing_signal_rs):

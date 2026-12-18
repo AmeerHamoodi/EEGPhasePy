@@ -1,9 +1,8 @@
-from EEGPhasePy.estimators import Estimator
+from tests.helpers import StubEstimator as Estimator
 import pytest
 import numpy as np
 import scipy.signal as signal
 
-from EEGPhasePy.utils import check
 
 real_time_filter_fir = signal.firwin(128, [8, 13], fs=2048, pass_zero=False)
 real_time_filter_iir = signal.butter(3, [8, 13], btype="bandpass", fs=2048)
@@ -54,14 +53,14 @@ def test_estimator_construct():
     estimator_parameter_outputs = [
         False,
         False,
-        [TypeError, "Value must be an int type"],
-        [TypeError, "Value must be an array type"],
-        [TypeError, "Value must be an array type"],
+        [TypeError, "sampling_rate must be an int"],
+        [ValueError, "ground_truth_filter must be a 1D or 2D array, got a scalar"],
+        [ValueError, "real_time_filter must be a 1D or 2D array, got a scalar"],
         False,
-        [TypeError, "Value must be an int type"],
-        [TypeError, "Value must be an int type"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D 2D"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D 2D"]
+        [TypeError, "must be an int"],
+        [TypeError, "must be an int"],
+        [ValueError, "must be a 1D or 2D array"],
+        [ValueError, "must be a 1D or 2D array"]
     ]
 
     for i, param_set in enumerate(estimator_parameter_sets):
@@ -98,13 +97,13 @@ def test_estimator_get_phase_at_triggers():
     ]
 
     trigger_param_outputs = [
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D"],
-        [TypeError, "Value must be an array type"],
-        [TypeError, "Value must be an array type"],
-        [TypeError, "Value must be a bool type"],
+        [ValueError, "must be a 1D array"],
+        [ValueError, "must be a 1D array"],
+        [ValueError, "must be a 1D array, got a scalar"],
+        [ValueError, "must be a 1D array, got a scalar"],
+        [TypeError, "must be a bool"],
         False,
-        [TypeError, "Value must be a bool type"],
+        [TypeError, "must be a bool"],
         False,
         [0, 0],
         [45, 45, 45],
@@ -115,10 +114,10 @@ def test_estimator_get_phase_at_triggers():
     custom_filter = signal.firwin(100, [1, 5], fs=500, pass_zero=False)
     estimator = Estimator(custom_filter, custom_filter, 500)
     for i, param_set in enumerate(trigger_param_sets):
-        if check._is_array(trigger_param_outputs[i]) and (trigger_param_outputs[i][0] == ValueError or trigger_param_outputs[i][0] == TypeError):
+        if isinstance(trigger_param_outputs[i], list) and (trigger_param_outputs[i][0] == ValueError or trigger_param_outputs[i][0] == TypeError):
             with pytest.raises(trigger_param_outputs[i][0], match=r"" + trigger_param_outputs[i][1] + ""):
                 phase = estimator.get_phase_from_triggers(*param_set)
-        elif check._is_array(trigger_param_outputs[i]):
+        elif isinstance(trigger_param_outputs[i], list):
             phase = estimator.get_phase_from_triggers(*param_set)
 
             for j, true_phase in enumerate(trigger_param_outputs[i]):
@@ -191,3 +190,104 @@ def test_plot_topomap_from_triggers_rejects_out_of_range_sample():
     with pytest.raises(ValueError, match='outside data'):
         estimator.plot_topomap_from_triggers(
             np.ones((3, 5)), [5], np.ones((3, 2)))
+
+
+def test_estimator_is_abstract():
+    from EEGPhasePy.estimators import Estimator as AbstractEstimator
+    with pytest.raises(TypeError, match='abstract'):
+        AbstractEstimator(real_time_filter_fir, ground_truth_filter_fir, 2048)
+
+
+@pytest.mark.parametrize('sampling_rate', [1000, 1000.0, np.int64(1000),
+                                           np.float64(1000)])
+def test_estimator_accepts_mne_and_numpy_sampling_rates(sampling_rate):
+    fir = signal.firwin(100, [8, 12], fs=1000, pass_zero=False)
+    estimator = Estimator(fir, fir, sampling_rate)
+    assert estimator.sampling_rate == 1000
+    assert type(estimator.sampling_rate) is int
+
+
+@pytest.mark.parametrize('kwargs', [{'window_len': np.int64(500)},
+                                    {'window_edge': np.int32(40)},
+                                    {'window_len': 500.0}])
+def test_estimator_accepts_numpy_window_parameters(kwargs):
+    fir = signal.firwin(100, [8, 12], fs=1000, pass_zero=False)
+    Estimator(fir, fir, 1000, **kwargs)
+
+
+def test_estimator_rejects_non_numeric_data():
+    estimator = Estimator(np.array([1.0]), np.array([1.0]), 100)
+    with pytest.raises(TypeError, match='data must contain real numeric'):
+        estimator.get_phase_from_triggers('abcdef', [1])
+    with pytest.raises(TypeError, match='data must contain real numeric'):
+        estimator.get_phase_from_triggers({'a': 1}, [1])
+    with pytest.raises(TypeError, match='degree must be a bool'):
+        estimator.mean_phase_from_triggers(np.zeros(10), [1], degree=1)
+
+
+def test_get_params_set_params_and_repr():
+    estimator = Estimator(real_time_filter_fir, ground_truth_filter_iir,
+                          2048, window_len=1000, window_edge=80)
+    params = estimator.get_params()
+    assert set(params) == set(param_to_prop_map)
+    assert params['window_len'] == 1000
+
+    clone = Estimator(**params)
+    assert clone.get_params()['window_edge'] == 80
+
+    assert estimator.set_params(window_edge=60) is estimator
+    assert estimator.window_edge == 60
+
+    with pytest.raises(ValueError, match='window_edge is too large'):
+        estimator.set_params(window_edge=600)
+    assert estimator.window_edge == 60
+    with pytest.raises(ValueError, match='Invalid parameter'):
+        estimator.set_params(ar_order=5)
+
+    text = repr(estimator)
+    assert text.startswith('StubEstimator(')
+    assert '<FIR, 128 taps>' in text and 'window_edge=60' in text
+    assert '<IIR (b, a), order 6>' in text
+
+
+def test_get_waveforms_returns_array_and_reports_dropped(caplog):
+    fs = 500
+    custom_filter = signal.firwin(100, [1, 5], fs=fs, pass_zero=False)
+    estimator = Estimator(custom_filter, custom_filter, fs)
+    data = np.sin(2 * np.pi * 5 * np.arange(0, 2, 1 / fs))
+
+    waveforms = estimator.get_waveforms_from_triggers(
+        data, [100, 500, 900], 0.1, 0.1)
+    assert isinstance(waveforms, np.ndarray)
+    assert waveforms.shape == (3, 100)
+
+    with caplog.at_level('WARNING'):
+        waveforms, dropped = estimator.get_waveforms_from_triggers(
+            data, [10, 500, 995], 0.1, 0.1, return_dropped=True)
+    assert waveforms.shape == (1, 100)
+    np.testing.assert_array_equal(dropped, [10, 995])
+    assert 'Dropped 2 of 3 triggers' in caplog.text
+
+    empty = estimator.get_waveforms_from_triggers(data, [], 0.1, 0.1)
+    assert empty.shape == (0, 100)
+
+
+def test_compute_phase_stats_reports_circular_statistics():
+    fs = 500
+    custom_filter = signal.firwin(100, [1, 5], fs=fs, pass_zero=False)
+    estimator = Estimator(custom_filter, custom_filter, fs)
+    data = np.sin(2 * np.pi * 5 * np.arange(0, 10, 1 / fs))
+    triggers = np.arange(75, 4500, 100)  # all at a trough
+
+    result = estimator.compute_phase_stats(data, triggers, target_phase=180,
+                                           n_bootstrap=500, random_state=0)
+    assert result['n_triggers'] == len(triggers)
+    assert result['resultant_length'] == pytest.approx(1, abs=1e-3)
+    assert result['resultant_length'] == pytest.approx(
+        estimator.resultant_length_from_triggers(data, triggers))
+    assert result['rayleigh'].pvalue < 1e-10
+    assert result['v_test'].pvalue < 1e-10
+    assert result['mean_ci'].low <= result['mean'] <= result['mean_ci'].high
+
+    no_target = estimator.compute_phase_stats(data, triggers)
+    assert no_target['v_test'] is None and no_target['mean_ci'] is None

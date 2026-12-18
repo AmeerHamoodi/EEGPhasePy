@@ -1,7 +1,6 @@
 import importlib
 import logging
 import math
-import numbers
 
 import numpy as np
 import numpy.typing as npt
@@ -9,8 +8,13 @@ import scipy.linalg as linalg
 import scipy.signal as signal
 from typing import Literal, Optional, Tuple, Union
 
-from .estimator import Estimator
-from ..utils.check import _check_array_dimensions, _check_type
+from .estimator import Estimator, PredictionResult
+from ..utils.check import (
+    _check_choice,
+    _check_int,
+    _check_real_array,
+    _check_real_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,14 +38,6 @@ def _import_optional(module: str, package: str):
             "PHASTIMATE.optimize_parameters requires the optional "
             f"dependency '{package}'. Install it with: "
             "pip install 'eegphasepy[optimize]'") from error
-
-
-def _check_positive_int(value, name, minimum=1):
-    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
-        raise TypeError(f"{name} must be an int")
-    if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}, got {value}")
-    return int(value)
 
 
 class PHASTIMATE(Estimator):
@@ -70,10 +66,11 @@ class PHASTIMATE(Estimator):
         Accounts for FIR or IIR filters
     ground_truth_filter
         Filter parameters for identifying "true" phase. See
-        :cite:t:Zrenner2020-zb for an in-depth discussion
+        :cite:t:`Zrenner2020-zb` for an in-depth discussion
         on "true" phase. Accounts for FIR or IIR filters
     sampling_rate : int
-        Original sampling rate of data.
+        Original sampling rate of data. Integer-valued floats, such as
+        MNE's ``raw.info['sfreq']``, are accepted.
     window_len : int
         Window length in ms. Optional parameter to specify window length
         to run pseudo-real-time simulations or to train `window_len`
@@ -91,9 +88,9 @@ class PHASTIMATE(Estimator):
     def __init__(self, real_time_filter: npt.ArrayLike,
                  ground_truth_filter: npt.ArrayLike,
                  sampling_rate: int,
-                 window_len=500,
-                 window_edge=40,
-                 ar_order=30):
+                 window_len: int = 500,
+                 window_edge: int = 40,
+                 ar_order: int = 30):
         '''
         Constructor for PHASTIMATE class
 
@@ -104,10 +101,11 @@ class PHASTIMATE(Estimator):
             Accounts for FIR or IIR filters
         ground_truth_filter
             Filter parameters for identifying "true" phase. See
-            :cite:t:Zrenner2020-zb for an in-depth discussion
+            :cite:t:`Zrenner2020-zb` for an in-depth discussion
             on "true" phase. Accounts for FIR or IIR filters
         sampling_rate : int
-            Original sampling rate of data.
+            Original sampling rate of data. Integer-valued floats, such as
+            MNE's ``raw.info['sfreq']``, are accepted.
         window_len : int
             Window length in ms. Optional parameter to specify window length
             to run pseudo-real-time simulations or to train `window_len`
@@ -123,17 +121,10 @@ class PHASTIMATE(Estimator):
         super().__init__(real_time_filter, ground_truth_filter,
                          sampling_rate, window_len, window_edge)
 
-        _check_type(ar_order, ['int'])
+        ar_order = _check_int(ar_order, 'ar_order')
         self._check_ar_order(ar_order, self._ms_to_samples(window_len),
                              self._ms_to_samples(window_edge))
         self.ar_order = ar_order
-
-    def _ms_to_samples(self, ms: float) -> int:
-        '''
-        Convert milliseconds to samples, truncating like the rest of the
-        estimator
-        '''
-        return int((ms / 1000) * self.sampling_rate)
 
     @staticmethod
     def _check_ar_order(ar_order: int, n_window: int, edge: int) -> None:
@@ -142,7 +133,7 @@ class PHASTIMATE(Estimator):
         samples once ``edge`` samples are removed from both ends
         '''
         if ar_order < 1:
-            raise ValueError(f"ar_order must be >= 1, got {ar_order}")
+            raise ValueError(f"ar_order must be at least 1, got {ar_order}")
         n_usable = n_window - 2 * edge
         if ar_order >= n_usable:
             raise ValueError(
@@ -313,8 +304,8 @@ class PHASTIMATE(Estimator):
                             ("ar_order_bounds", ar_order_bounds)):
             if len(value) != 2:
                 raise ValueError(f"{name} must be a (low, high) pair")
-            low = _check_positive_int(value[0], f"{name}[0]")
-            high = _check_positive_int(value[1], f"{name}[1]")
+            low = _check_int(value[0], f"{name}[0]", minimum=1)
+            high = _check_int(value[1], f"{name}[1]", minimum=1)
             if low > high:
                 raise ValueError(
                     f"{name} must satisfy low <= high, got {tuple(value)}")
@@ -515,45 +506,37 @@ class PHASTIMATE(Estimator):
             ``validation_score`` (objective on the held-out data, or None),
             ``n_evaluations`` (distinct candidates scored) and ``objective``
         '''
-        _check_type(data, ['array'])
-        _check_array_dimensions(data, [(1,)])
-        data = np.asarray(data, dtype=float)
-        if not np.all(np.isfinite(data)):
-            raise ValueError("data must contain only finite values")
+        data = _check_real_array(data, 'data', contents='samples',
+                                 ndim=(1,)).astype(float, copy=False)
 
-        if method not in _OPTIMIZE_METHODS:
-            raise ValueError(
-                f"method must be one of {_OPTIMIZE_METHODS}, got {method!r}")
-        if objective not in _OBJECTIVES:
-            raise ValueError(
-                f"objective must be one of {_OBJECTIVES}, got {objective!r}")
-        _check_type(target_phase, ['int', 'float'])
-        _check_type(tolerance, ['int', 'float'])
-        _check_type(step, ['int', 'float'])
-        _check_type(validation_split, ['int', 'float'])
-        if tolerance < 0:
-            raise ValueError("tolerance must be >= 0")
-        min_triggers = _check_positive_int(min_triggers, "min_triggers")
+        _check_choice(method, 'method', _OPTIMIZE_METHODS)
+        _check_choice(objective, 'objective', _OBJECTIVES)
+        target_phase = _check_real_number(target_phase, 'target_phase')
+        tolerance = _check_real_number(tolerance, 'tolerance',
+                                       non_negative=True)
+        step = _check_real_number(step, 'step', positive=True)
+        validation_split = _check_real_number(
+            validation_split, 'validation_split', non_negative=True)
+        min_triggers = _check_int(min_triggers, "min_triggers", minimum=1)
         step_samples = self._ms_to_samples(step)
         if step_samples < 1:
             raise ValueError(
                 f"step ({step} ms) is shorter than one sample")
-        if not 0 <= validation_split < 1:
-            raise ValueError("validation_split must be in [0, 1)")
+        if validation_split >= 1:
+            raise ValueError("validation_split must be less than 1")
         if random_state is not None:
-            random_state = _check_positive_int(random_state, "random_state",
-                                               minimum=0)
+            random_state = _check_int(random_state, "random_state",
+                                      minimum=0)
 
         if method == "bayesian":
-            init_points = _check_positive_int(init_points, "init_points")
-            n_iter = _check_positive_int(n_iter, "n_iter", minimum=0)
+            init_points = _check_int(init_points, "init_points", minimum=1)
+            n_iter = _check_int(n_iter, "n_iter", minimum=0)
         else:
-            num_generations = _check_positive_int(num_generations,
-                                                  "num_generations")
-            sol_per_pop = _check_positive_int(sol_per_pop, "sol_per_pop",
-                                              minimum=2)
-            num_parents_mating = _check_positive_int(num_parents_mating,
-                                                     "num_parents_mating")
+            num_generations = _check_int(num_generations,
+                                         "num_generations", minimum=1)
+            sol_per_pop = _check_int(sol_per_pop, "sol_per_pop", minimum=2)
+            num_parents_mating = _check_int(num_parents_mating,
+                                            "num_parents_mating", minimum=1)
             if num_parents_mating > sol_per_pop:
                 raise ValueError(
                     "num_parents_mating must be <= sol_per_pop")
@@ -661,6 +644,51 @@ class PHASTIMATE(Estimator):
             'objective': objective,
         }
 
+    def fit(self, training_data: npt.ArrayLike,
+            method: Optional[Literal["bayesian", "genetic"]] = None,
+            **optimize_kwargs) -> 'PHASTIMATE':
+        '''
+        Fit PHASTIMATE to resting-state data.
+
+        PHASTIMATE fits its autoregressive model to every window as it
+        arrives, so it needs no training: with ``method=None`` (default)
+        ``fit`` only validates ``training_data``. Pass ``method`` to tune
+        ``window_edge`` and ``ar_order`` on ``training_data`` with
+        :py:meth:`optimize_parameters`; its result is stored in
+        ``optimization_result``.
+
+        ``fit`` exists so PHASTIMATE shares the ``fit`` / ``estimate_phase``
+        / ``predict`` interface of every estimator.
+
+        Parameters
+        ----------
+        training_data : array_like (n_samples,)
+            Unfiltered resting-state EEG from the target channel
+        method : None | "bayesian" | "genetic"
+            Optimizer to tune ``window_edge`` and ``ar_order`` with, or None
+            to keep the current parameters
+        **optimize_kwargs
+            Passed to :py:meth:`optimize_parameters`. Only allowed with a
+            ``method``
+
+        Returns
+        -------
+        self
+        '''
+        if method is None:
+            if optimize_kwargs:
+                raise TypeError(
+                    'optimization arguments '
+                    f'{sorted(optimize_kwargs)} need a method; pass '
+                    'method="bayesian" or method="genetic"')
+            _check_real_array(training_data, 'training_data',
+                              contents='samples', ndim=(1,))
+            return self
+
+        self.optimization_result = self.optimize_parameters(
+            training_data, method, **optimize_kwargs)
+        return self
+
     def estimate_phase(self, data: npt.ArrayLike) -> float:
         '''
         Estimate the phase at the current time
@@ -677,13 +705,12 @@ class PHASTIMATE(Estimator):
             Estimated phase in degrees (0 to 360) at the sample immediately
             after the window. 0 is a peak and 180 is a trough
         '''
-        _check_type(data, ['array'])
-        _check_array_dimensions(data, [(1,)])
+        window = self._check_window(data)
 
         edge = self._ms_to_samples(self.window_edge)
-        self._check_ar_order(self.ar_order, len(data), edge)
+        self._check_ar_order(self.ar_order, len(window), edge)
 
-        filtered_data = self._filter_data(self.real_time_filter, data)
+        filtered_data = self._filter_data(self.real_time_filter, window)
         full_data = self._ar_extend(
             np.asarray(filtered_data, dtype=float)[np.newaxis], edge,
             self.ar_order)[0]
@@ -694,7 +721,7 @@ class PHASTIMATE(Estimator):
     def predict(self,
                 data: npt.ArrayLike,
                 target_phase: Union[float, int],
-                tolerance: Union[float, int] = 5) -> bool:
+                tolerance: Union[float, int] = 5) -> PredictionResult:
         '''
         Predict whether the phase at the current time matches the target phase
 
@@ -707,22 +734,18 @@ class PHASTIMATE(Estimator):
             The phase in degrees that the current phase should match
         tolerance : float | int
             The tolerance between the current phase and target phase. The
-            target phase has to be within `tolerance` degrees for this
-            method to return `True`
+            current phase has to be within `tolerance` degrees of the target
+            phase for ``is_at_target`` to be True
 
         Returns
         --------
-        current_phase_matches_target : bool
-            Whether the current phase matches the target phase with a given
-            tolerance
-
+        prediction : PredictionResult
+            The estimated ``phase`` and whether it ``is_at_target``. Truthy
+            when it is. ``samples_until_target`` is None, since PHASTIMATE
+            only estimates the current phase
         '''
-        _check_type(target_phase, ['int', 'float'])
-        _check_type(tolerance, ['int', 'float'])
+        target_phase, tolerance = self._check_prediction_args(
+            target_phase, tolerance)
 
-        phase = self.estimate_phase(data)
-
-        # smallest angle between the two phases, handling the wrap at 360
-        difference = abs((phase - target_phase + 180) % 360 - 180)
-
-        return bool(difference <= tolerance)
+        return self._prediction(self.estimate_phase(data), target_phase,
+                                tolerance)

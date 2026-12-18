@@ -65,9 +65,9 @@ def test_etp_fit():
 
     etp_fit_parameter_outputs = [
         False,
-        [TypeError, "Value must be an array type"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D"],
-        [TypeError, "Value must be an int type"]
+        [ValueError, "must be a 1D array, got a scalar"],
+        [ValueError, "must be a 1D array"],
+        [TypeError, "must be an int"]
     ]
 
     for i, param_set in enumerate(etp_fit_parameters):
@@ -97,9 +97,9 @@ def test_etp_predict():
 
     etp_predict_parameter_outputs = [
         False,
-        [TypeError, "Value must be an array type"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D"],
-        [TypeError, "Value must be one of: float or int"]
+        [ValueError, "must be a 1D array, got a scalar"],
+        [ValueError, "must be a 1D array"],
+        [TypeError, "target_phase must be a real number"]
     ]
 
     for i, param_set in enumerate(etp_predict_parameters):
@@ -112,11 +112,13 @@ def test_etp_predict():
             etp = construct_default_etp()
             etp.fit(np.sin(78.5*np.arange(0, 200, 1/2048)), 63)
 
-            samples_to_wait = etp.predict(param_set[0], param_set[1])
+            prediction = etp.predict(param_set[0], param_set[1])
             # predict returns the number of samples to wait after the end of the
             # window before delivering a stimulus
-            assert isinstance(samples_to_wait, np.int64)
+            samples_to_wait = prediction.samples_until_target
+            assert isinstance(samples_to_wait, int)
             assert 0 <= samples_to_wait <= etp.tadj
+            assert 0 <= prediction.phase < 360
 
 
 @pytest.mark.parametrize("target_phase", [0, 90, 180, 270])
@@ -136,7 +138,7 @@ def test_etp_real_data(resting_state_eeg, target_phase):
         window_data = testing_data[window_i:window_i + window_len]
         try:
             trigger = window_i + window_len + \
-                etp.predict(window_data, target_phase)
+                etp.predict(window_data, target_phase).samples_until_target
         except RuntimeError:
             continue  # no peaks found in this window
 
@@ -186,15 +188,19 @@ def test_etp_predict_wraps_target_phase(fitted_etp, noisy_windows):
         assert fitted_etp.predict(window, -90) == fitted_etp.predict(window, 270)
         assert fitted_etp.predict(window, 450) == fitted_etp.predict(window, 90)
         assert fitted_etp.predict(window, -360) == fitted_etp.predict(window, 0)
+        assert fitted_etp.predict(window, 0).samples_until_target is not None
 
 
 @pytest.mark.parametrize("target_phase", [0, 45, 90, 180, 270, 359])
 def test_etp_predict_never_in_past(fitted_etp, noisy_windows, target_phase):
     for window in noisy_windows:
-        samples_to_wait = fitted_etp.predict(window, target_phase)
+        samples_to_wait = fitted_etp.predict(
+            window, target_phase).samples_until_target
         assert 0 <= samples_to_wait < fitted_etp.period
 
-        delayed = fitted_etp.predict(window, target_phase, 300)
+        delayed = fitted_etp.predict(
+            window, target_phase,
+            min_samples_to_wait=300).samples_until_target
         assert 300 <= delayed < 300 + fitted_etp.period
         # the delayed trigger is the same phase, whole periods later
         assert (delayed - samples_to_wait) % fitted_etp.period == 0
@@ -202,10 +208,10 @@ def test_etp_predict_never_in_past(fitted_etp, noisy_windows, target_phase):
 
 def test_etp_predict_min_samples_to_wait_validation(fitted_etp):
     window = np.sin(78.5*np.arange(0, 0.5, 1/2048))
-    with pytest.raises(ValueError, match=r"min_samples_to_wait must be non-negative"):
-        fitted_etp.predict(window, 0, -1)
-    with pytest.raises(TypeError, match=r"Value must be an int type"):
-        fitted_etp.predict(window, 0, 1.5)
+    with pytest.raises(ValueError, match=r"min_samples_to_wait must be at least 0"):
+        fitted_etp.predict(window, 0, min_samples_to_wait=-1)
+    with pytest.raises(TypeError, match=r"must be an int"):
+        fitted_etp.predict(window, 0, min_samples_to_wait=1.5)
 
 
 def test_etp_predict_applies_tadj_to_every_target(noisy_windows):
@@ -213,16 +219,19 @@ def test_etp_predict_applies_tadj_to_every_target(noisy_windows):
     etp.fit(np.sin(78.5*np.arange(0, 200, 1/2048)), 63)
     window = noisy_windows[0]
 
+    def wait(phase):
+        return etp.predict(window, phase).samples_until_target
+
     for target_phase in [0, 90, 180, 270]:
         expected_step = round(etp.period * target_phase / 360)
-        assert (etp.predict(window, target_phase) - etp.predict(window, 0)
+        assert (wait(target_phase) - wait(0)
                 - expected_step) % etp.period == 0
 
     # a bias correction in tadj shifts every target by the same amount
-    before = {phase: etp.predict(window, phase) for phase in [0, 90, 180]}
+    before = {phase: wait(phase) for phase in [0, 90, 180]}
     etp.tadj += 10
     for phase, samples_to_wait in before.items():
-        assert (etp.predict(window, phase) - samples_to_wait - 10) \
+        assert (wait(phase) - samples_to_wait - 10) \
             % etp.period == 0
 
 
@@ -242,7 +251,7 @@ def test_etp_fit_too_short():
     ({"ipi_duration": -1}, ValueError, "ipi_duration must be non-negative"),
     ({"ipi_duration": "90"}, TypeError, "ipi_duration must be a real number"),
     ({"n_windows": 0}, ValueError, "n_windows must be at least 1"),
-    ({"n_windows": 2.5}, TypeError, "Value must be an int type"),
+    ({"n_windows": 2.5}, TypeError, "must be an int"),
 ])
 def test_etp_fit_layout_validation(kwargs, error, message):
     with pytest.raises(error, match=message):
@@ -263,3 +272,31 @@ def test_etp_fit_min_ipi_is_inclusive():
     # 10 Hz at 2000 Hz gives inter-peak intervals of exactly 200 samples
     etp.fit(np.sin(2 * np.pi * 10 * np.arange(0, 200, 1/fs)), 200)
     assert etp.period == 200
+
+
+def test_etp_accepts_numpy_scalars(fitted_etp, noisy_windows):
+    etp = ETP(real_time_filter_fir, ground_truth_filter_fir, 2048.0)
+    etp.fit(np.sin(78.5*np.arange(0, 200, 1/2048)), np.int64(63),
+            n_windows=np.int64(255))
+    window = noisy_windows[0]
+    assert etp.predict(window, np.float32(90)) == \
+        fitted_etp.predict(window, 90)
+    assert etp.predict(window, 0, min_samples_to_wait=np.int64(10)) \
+        .samples_until_target >= 10
+
+
+@pytest.mark.parametrize("target_phase", [0, 90, 180, 270])
+def test_etp_estimate_phase_matches_predict(fitted_etp, noisy_windows,
+                                            target_phase):
+    for window in noisy_windows:
+        prediction = fitted_etp.predict(window, target_phase)
+        assert prediction.phase == fitted_etp.estimate_phase(window)
+        # the phase advances 360 degrees per period until the target
+        expected = (target_phase - 360 * prediction.samples_until_target
+                    / fitted_etp.period) % 360
+        assert abs((prediction.phase - expected + 180) % 360 - 180) < 2.5
+
+
+def test_etp_estimate_phase_before_fit():
+    with pytest.raises(RuntimeError, match="ETP has not been fit"):
+        construct_default_etp().estimate_phase(np.zeros(1024))

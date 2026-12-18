@@ -70,7 +70,7 @@ etp.fit(training_signal, min_ipi=int(fs * 1/12))
 
 ### Real-time phase estimation
 
-In a live experiment your amplifier sends packets of samples at a fixed rate. On each packet arrival you append the new samples to a rolling buffer, run ETP on that buffer, and schedule a trigger to fire at the sample offset ETP returns. `predict` returns the number of samples from the end of the current window at which the target phase is expected — converting that to wall-clock time (`offset / fs`) gives you how far in the future to schedule the stimulus.
+In a live experiment your amplifier sends packets of samples at a fixed rate. On each packet arrival you append the new samples to a rolling buffer, run ETP on that buffer, and schedule a trigger to fire at the sample offset ETP returns. `predict` returns a `PredictionResult` whose `samples_until_target` is the number of samples from the end of the current window at which the target phase is expected — converting that to wall-clock time (`offset / fs`) gives you how far in the future to schedule the stimulus.
 
 ```python
 import collections, time
@@ -88,7 +88,7 @@ for packet_start in range(0, len(testing_signal) - packet_size, packet_size):
 
     window = np.array(buffer)
     try:
-        offset = etp.predict(window, target_phase=0)  # predict next peak
+        offset = etp.predict(window, target_phase=0).samples_until_target  # next peak
         trigger_time = time.time() + offset / fs      # absolute wall-clock time
         trigger_sample = packet_start + packet_size + offset
         triggers.append(trigger_sample)

@@ -1,107 +1,104 @@
+'''
+Input validation shared by every public function.
+
+Every check names the argument it validates, so errors read the same way
+everywhere: ``"<name> must be ..."``. Numbers are accepted as any
+``numbers.Integral`` / ``numbers.Real`` (Python or NumPy scalars), arrays as
+anything ``numpy.asarray`` turns into a real numeric array.
+'''
+from numbers import Integral, Real
+from typing import Any, Optional, Sequence
+
 import numpy as np
-from numbers import Real
 
 
-def _is_array(value):
+def _describe_ndim(ndim: int) -> str:
+    return 'a scalar' if ndim == 0 else f'a {ndim}D array'
+
+
+def _check_bool(value: Any, name: str) -> bool:
     '''
-    Checks if a value is an array. \n
-
-    Parameters
-    ----------
-    value : any
-        Value to check
+    Validate a boolean flag. Python and NumPy booleans are accepted; ints
+    such as 0 or 1 are not
 
     Returns
     -------
     bool
-        True if value is an array; False otherwise
+        The value as a Python bool
     '''
-    return hasattr(value, '__len__')
+    if not isinstance(value, (bool, np.bool_)):
+        raise TypeError(f'{name} must be a bool')
+    return bool(value)
 
 
-def _check_array_dimensions(test_array, target_shape_structures):
+def _check_int(value: Any, name: str, minimum: Optional[int] = None,
+               allow_integer_float: bool = False) -> int:
     '''
-    Checks if two arrays share the same dimensions (i.e. both are 1D, 2D, 3D,
-    etc). Raises value error if array doesn't match target dimension
+    Validate an integer. Any ``numbers.Integral`` (e.g. ``int`` or
+    ``numpy.int64``) is accepted, but not booleans
 
     Parameters
     ----------
-    test_array : array_like
-        Array to test dimensions of
-    target_shape_structure : array_like
-        Array representing the target structures
+    value : Any
+        Value to validate
+    name : str
+        Name used in validation error messages
+    minimum : int | None
+        Smallest allowed value
+    allow_integer_float : bool
+        Also accept real numbers with an integer value, such as ``1000.0``
+        (MNE stores ``raw.info['sfreq']`` as a float)
+
+    Returns
+    -------
+    int
+        The value as a Python int
     '''
-    failed = True
-    for struct in target_shape_structures:
-        np_target_shape_structure = np.array(struct)
-        if len(np.shape(test_array)) == len(np_target_shape_structure):
-            failed = False
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(f'{name} must be an int')
+    if isinstance(value, Integral):
+        value = int(value)
+    elif allow_integer_float and isinstance(value, Real):
+        if not np.isfinite(float(value)) or not float(value).is_integer():
+            raise TypeError(
+                f'{name} must be an int or an integer-valued float, got '
+                f'{value!r}')
+        value = int(value)
+    else:
+        raise TypeError(
+            f'{name} must be an int' +
+            (' or an integer-valued float' if allow_integer_float else '') +
+            f', got {type(value).__name__}')
 
-    if failed:
-        raise ValueError("The provided array has the wrong dimension. " +
-                         "Arrays can have the following dimensions:" +
-                         "".join([" %dD" % len(_struct)
-                                  for _struct in target_shape_structures]))
+    if minimum is not None and value < minimum:
+        raise ValueError(f'{name} must be at least {minimum}, got {value}')
+    return value
 
 
-def _check_type(value: any, types: list):
+def _check_real_number(value: Any, name: str, non_negative: bool = False,
+                       positive: bool = False) -> float:
     '''
-    Checks if value matches a specific type(s). Raises type error if value
-    doesn't match type
+    Validate and convert a finite real-valued scalar. Any ``numbers.Real``
+    (e.g. ``int``, ``float``, ``numpy.float32``) is accepted, but not
+    booleans
 
     Parameters
     ----------
-
-    value : any
-        Value to be checked
-    types : array of "array" | "int" | "float" | "bool"
-        Type value should match.
-    '''
-
-    for i, type_name in enumerate(types):
-        if type_name == "array" and _is_array(value):
-            break
-        elif type_name == "int" and isinstance(value, int) and not \
-                isinstance(value, bool):
-            break
-        elif type_name == "float" and isinstance(value, float):
-            break
-        elif type_name == "bool" and isinstance(value, bool):
-            break
-        elif i + 1 >= len(types):
-            if len(types) == 1:
-                type_to_message_map = {
-                    "array": "an array",
-                    "int": "an int",
-                    "float": "a float",
-                    "bool": "a bool"
-                }
-                raise TypeError("Value must be " +
-                                type_to_message_map[type_name] + " type")
-            else:
-                raise TypeError("Value must be one of: " + ' or '.join(types))
-
-
-def _check_real_number(value, name, non_negative=False):
-    '''
-    Validate and convert a finite real-valued scalar.
-
-    Parameters
-    ----------
-    value : int | float
+    value : Any
         Value to validate
     name : str
         Name used in validation error messages
     non_negative : bool
         Whether to require the value to be greater than or equal to zero
+    positive : bool
+        Whether to require the value to be greater than zero
 
     Returns
     -------
     float
         The validated value converted to a Python float
     '''
-    if isinstance(value, (bool, np.bool_)) or not isinstance(
-            value, (Real, np.integer, np.floating)):
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
         raise TypeError(f'{name} must be a real number')
 
     try:
@@ -113,13 +110,28 @@ def _check_real_number(value, name, non_negative=False):
         raise ValueError(f'{name} must be finite')
     if non_negative and value < 0:
         raise ValueError(f'{name} must be non-negative')
+    if positive and value <= 0:
+        raise ValueError(f'{name} must be positive')
 
     return value
 
 
-def _check_real_array(value, name, contents='values'):
+def _check_ndim(array: np.ndarray, ndims: Sequence[int], name: str) -> None:
+    '''
+    Require ``array`` to have one of the given numbers of dimensions
+    '''
+    if array.ndim not in ndims:
+        expected = ' or '.join(f'{ndim}D' for ndim in ndims)
+        raise ValueError(
+            f'{name} must be a {expected} array, got '
+            f'{_describe_ndim(array.ndim)}')
+
+
+def _check_real_array(value: Any, name: str, contents: str = 'values',
+                      ndim: Optional[Sequence[int]] = None) -> np.ndarray:
     '''
     Convert an array-like value and require finite real numeric elements.
+    Strings, dicts, booleans and complex numbers are rejected
 
     Parameters
     ----------
@@ -129,6 +141,8 @@ def _check_real_array(value, name, contents='values'):
         Name used in validation error messages
     contents : str
         Description of the array elements for validation messages
+    ndim : sequence of int | None
+        Allowed numbers of dimensions, e.g. ``(1,)``. None allows any
 
     Returns
     -------
@@ -145,10 +159,22 @@ def _check_real_array(value, name, contents='values'):
             np.issubdtype(array.dtype, np.complexfloating):
         raise TypeError(
             f'{name} must contain real numeric {contents}')
+    if ndim is not None:
+        _check_ndim(array, ndim, name)
     if not np.all(np.isfinite(array)):
         raise ValueError(f'{name} must contain only finite {contents}')
 
     return array
+
+
+def _check_choice(value: Any, name: str, choices: Sequence[str]) -> str:
+    '''
+    Require ``value`` to be one of ``choices``
+    '''
+    if not isinstance(value, str) or value not in choices:
+        raise ValueError(
+            f'{name} must be one of {tuple(choices)}, got {value!r}')
+    return value
 
 
 def _filter_form(coefficients):
@@ -195,7 +221,8 @@ def _check_filter_coefficients(value, name='real_time_filter'):
         (numerator, denominator) filter plus one, which is what
         ``scipy.signal.sosfiltfilt`` pads by
     '''
-    coefficients = _check_real_array(value, name, contents='coefficients')
+    coefficients = _check_real_array(value, name, contents='coefficients',
+                                     ndim=(1, 2))
     form = _filter_form(coefficients)
     if form is None:
         raise ValueError(
@@ -246,9 +273,10 @@ def _check_triggers(value, n_samples, name='triggers'):
     '''
     Validate trigger sample indices against a recording length.
 
-    Triggers must be whole numbers in the range [0, n_samples). Negative
-    indices are rejected rather than counted from the end of the recording.
-    Floats are accepted only if every value is a whole number.
+    Triggers must be a 1D array of whole numbers in the range
+    [0, n_samples). Negative indices are rejected rather than counted from
+    the end of the recording. Floats are accepted only if every value is a
+    whole number.
 
     Parameters
     ----------
@@ -264,7 +292,12 @@ def _check_triggers(value, n_samples, name='triggers'):
     numpy.ndarray
         The triggers as an int64 array
     '''
-    triggers = np.asarray(value)
+    try:
+        triggers = np.asarray(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f'{name} must be a rectangular numeric array') from error
+    _check_ndim(triggers, (1,), name)
     if triggers.size == 0:
         return triggers.astype(np.int64)
 

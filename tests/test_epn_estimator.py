@@ -5,7 +5,7 @@ import pytest
 import scipy.signal as signal
 import scipy.stats as stats
 
-from EEGPhasePy.estimators import EPN
+from EEGPhasePy.estimators import EPN, PredictionResult
 
 FS = 500
 ALPHA_FREQUENCY = 10
@@ -80,9 +80,9 @@ def test_epn_fitted_architecture_matches_paper(fitted_epn):
 
 
 @pytest.mark.parametrize(('kwargs', 'error', 'message'), [
-    ({'sampling_rate': 500.5}, TypeError, 'Value must be an int type'),
-    ({'pool_len': 26.5}, TypeError, 'Value must be an int type'),
-    ({'hidden_size': 500.0}, TypeError, 'Value must be an int type'),
+    ({'sampling_rate': 500.5}, TypeError, 'must be an int'),
+    ({'pool_len': 26.5}, TypeError, 'must be an int'),
+    ({'hidden_size': 500.0}, TypeError, 'must be an int'),
     ({'dropout': '0.9'}, TypeError, 'dropout must be a real number'),
     ({'dropout': True}, TypeError, 'dropout must be a real number'),
     ({'dropout': -0.1}, ValueError, 'dropout must be non-negative'),
@@ -111,25 +111,25 @@ def test_epn_construct_accepts_custom_architecture():
 
 
 @pytest.mark.parametrize(('data', 'kwargs', 'error', 'message'), [
-    (1, {}, TypeError, 'Value must be an array type'),
+    (1, {}, ValueError, 'must be a 1D array, got a scalar'),
     (np.zeros((1000, 2)), {}, ValueError,
-     'The provided array has the wrong dimension'),
+     'must be a 1D array'),
     (np.full(5000, np.nan), {}, ValueError,
      'training_data must contain only finite samples'),
     (np.random.default_rng(0).normal(size=400), {}, ValueError,
      'training_data is too short: expected at least 454 samples'),
     (np.ones(5000), {}, ValueError, 'training_data must not be constant'),
-    (None, {'epochs': 1.5}, TypeError, 'Value must be an int type'),
+    (None, {'epochs': 1.5}, TypeError, 'must be an int'),
     (None, {'epochs': 0}, ValueError, 'epochs must be at least 1'),
     (None, {'batch_size': 0}, ValueError, 'batch_size must be at least 1'),
     (None, {'learning_rate': '1e-3'}, TypeError,
      'learning_rate must be a real number'),
     (None, {'learning_rate': 0}, ValueError,
      'learning_rate must be positive'),
-    (None, {'window_step': 10.0}, TypeError, 'Value must be an int type'),
+    (None, {'window_step': 10.0}, TypeError, 'must be an int'),
     (None, {'window_step': 1}, ValueError, 'window_step is too small'),
-    (None, {'random_state': 1.5}, TypeError, 'Value must be an int type'),
-    (None, {'verbose': 'yes'}, TypeError, 'Value must be a bool type'),
+    (None, {'random_state': 1.5}, TypeError, 'must be an int'),
+    (None, {'verbose': 'yes'}, TypeError, 'must be a bool'),
 ])
 def test_epn_fit_rejects_invalid_input(training_signal, data, kwargs, error,
                                        message):
@@ -218,9 +218,9 @@ def test_epn_estimate_phase_uses_most_recent_window(fitted_epn,
 
 
 @pytest.mark.parametrize(('data', 'error', 'message'), [
-    (5, TypeError, 'Value must be an array type'),
+    (5, ValueError, 'must be a 1D array, got a scalar'),
     (np.zeros((250, 2)), ValueError,
-     'The provided array has the wrong dimension'),
+     'must be a 1D array'),
     (np.full(250, np.inf), ValueError,
      'data must contain only finite samples'),
     (np.zeros(249), ValueError,
@@ -291,8 +291,14 @@ def test_epn_predict_triggers_at_target_phase(fitted_epn, target_phase):
     assert accuracy > 0.85
 
 
-def test_epn_predict_returns_bool(fitted_epn, training_signal):
-    assert isinstance(fitted_epn.predict(training_signal[:250], 0), bool)
+def test_epn_predict_returns_prediction_result(fitted_epn, training_signal):
+    window = training_signal[:250]
+    prediction = fitted_epn.predict(window, 0)
+    assert isinstance(prediction, PredictionResult)
+    assert type(prediction.is_at_target) is bool
+    assert prediction.samples_until_target is None
+    assert prediction.phase == fitted_epn.estimate_phase(window)
+    assert bool(prediction) is prediction.is_at_target
 
 
 @pytest.mark.parametrize(('phase', 'target_phase', 'tolerance', 'expected'), [
@@ -313,7 +319,9 @@ def test_epn_predict_compares_phase_circularly(monkeypatch, phase,
     epn = EPN(real_time_filter, ground_truth_filter, FS)
     monkeypatch.setattr(epn, 'estimate_phase', lambda data: phase)
 
-    assert epn.predict(np.zeros(250), target_phase, tolerance) is expected
+    prediction = epn.predict(np.zeros(250), target_phase, tolerance)
+    assert prediction.is_at_target is expected
+    assert prediction.phase == phase
 
 
 @pytest.mark.parametrize(('args', 'error', 'message'), [
@@ -448,7 +456,7 @@ def test_epn_fit_verbose_prints_validation(training_signal, capsys):
     (None, {'patience': 0, 'validation_fraction': 0.2}, ValueError,
      'patience must be at least 1'),
     (None, {'patience': 1.5, 'validation_fraction': 0.2}, TypeError,
-     'Value must be an int type'),
+     'must be an int'),
     (np.random.default_rng(0).normal(size=600),
      {'validation_fraction': 0.5}, ValueError,
      'leaves no training or no validation windows'),

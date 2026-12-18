@@ -12,6 +12,7 @@ Alpha phase estimation using EPN
 
 # %%
 from EEGPhasePy.estimators import EPN
+from EEGPhasePy.simulation import simulate
 import sys
 import numpy as np
 import scipy.signal as signal
@@ -77,24 +78,12 @@ plt.show()
 
 
 def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
-    window_i = 2*fs
-    window_len = int(0.5*fs)
-    window_step = int(0.002*fs)  # using a step of 2 ms
-    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
-
-    triggers = []
-
-    while window_i + window_len < len(testing_signal):
-        window = testing_signal[window_i:window_i + window_len]
-
-        # the third parameter in `epn.predict` indicates the tolerance in degrees
-        if epn.predict(window, target_phase, tolerance):
-            triggers.append(window_i + window_len)
-            # refractory period: the next window ends one ISI after the trigger
-            window_i += isi
-            continue
-
-        window_i += window_step
+    # a new window every 2 ms and a 2 s minimum inter-stimulus interval
+    result = simulate(epn, testing_signal, target_phase, tolerance=tolerance,
+                      packet_size=int(0.002*fs),
+                      refractory=int(2*fs),
+                      start=2*fs + int(0.5*fs))
+    triggers = result.triggers
 
     polar_hist_fig = epn.polar_histogram_from_triggers(
         testing_signal, triggers)
@@ -117,8 +106,8 @@ def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
 
 # %% [markdown]
 # All estimators in EEGPhasePy contain a ``predict`` method that takes the unfiltered sliding window data as an argument. Like PHASTIMATE, EPN estimates the
-# phase at the current time, so ``predict`` returns ``True`` when the current phase matches the target phase within the given tolerance. The phase EPN estimates
-# is the phase at the sample immediately after the window, so the trigger sample is ``window_i + window_len``.
+# phase at the current time, so ``predict(...).is_at_target`` is ``True`` when the current phase matches the target phase within the given tolerance. The phase EPN estimates
+# is the phase at the sample immediately after the window, so with no latency ``simulate`` places the trigger at the sample after the window.
 #
 # Since EPN only tells us whether the current phase is the target phase, it needs to be run often. Here we pass in a new window every 2 ms, which is the same as an
 # amplifier sending a packet at 500 Hz. We target alpha peaks first (``target_phase = 0``).
@@ -207,23 +196,12 @@ epn_rs.fit(training_signal_rs, random_state=0)
 # Run the pseudo-real-time simulation on the held-out testing signal, targeting alpha peaks (phase = 0) with a new window every 2 ms.
 
 # %%
-window_i_rs = 2 * fs_rs
-window_len_rs = int(0.5 * fs_rs)
-window_step_rs = int(0.002 * fs_rs)
-isi_rs = int(2 * fs_rs)  # minimum inter-stimulus interval of 2 s
-
-triggers_rs = []
-
-while window_i_rs + window_len_rs < len(testing_signal_rs):
-    window = testing_signal_rs[window_i_rs:window_i_rs + window_len_rs]
-
-    if epn_rs.predict(window, 0, 10):
-        triggers_rs.append(window_i_rs + window_len_rs)
-        # refractory period: the next window ends one ISI after the trigger
-        window_i_rs += isi_rs
-        continue
-
-    window_i_rs += window_step_rs
+# a new window every 2 ms and a 2 s minimum inter-stimulus interval
+result_rs = simulate(epn_rs, testing_signal_rs, 0, tolerance=10,
+                     packet_size=int(0.002 * fs_rs),
+                     refractory=int(2 * fs_rs),
+                     start=2 * fs_rs + int(0.5 * fs_rs))
+triggers_rs = result_rs.triggers
 
 # %%
 polar_hist_fig_rs = epn_rs.polar_histogram_from_triggers(

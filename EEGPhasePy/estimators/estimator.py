@@ -1,27 +1,104 @@
+import abc
 import hashlib
+import inspect
+import logging
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Optional, Tuple, Union
+
 import numpy as np
 import numpy.typing as npt
 import scipy.signal as signal
-import scipy.stats as stats
 import matplotlib.figure
-from typing import Optional, Union
 
+from .. import stats as circular
+from ..ground_truth import _describe_filter
 from ..utils.check import (
-    _check_array_dimensions,
+    _check_bool,
     _check_filter_coefficients,
+    _check_int,
     _check_real_array,
     _check_real_number,
     _check_triggers,
-    _check_type,
-    _filter_form,
 )
+from ..utils.filtering import _filtfilt
 from ..viz import plot_polar_histogram, plot_topomap, plot_waveform_average
 
+logger = logging.getLogger(__name__)
 
-class Estimator:
+
+@dataclass(frozen=True)
+class PredictionResult:
+    '''
+    What an estimator's ``predict`` returns.
+
+    Every estimator reports the phase it estimates at the current time (the
+    sample after the window) and whether that phase is within the tolerance
+    of the target. Estimators that predict *when* the target phase will
+    occur, such as ETP, also report ``samples_until_target``.
+
+    A ``PredictionResult`` is truthy when ``is_at_target`` is True, so
+    ``if estimator.predict(window, 0):`` reads as "is the current phase at
+    the target?" for every estimator.
+
+    Attributes
+    ----------
+    phase : float
+        Estimated phase at the current time, in degrees in [0, 360). 0 is a
+        peak and 180 is a trough
+    is_at_target : bool
+        Whether ``phase`` is within ``tolerance`` degrees of the target
+    samples_until_target : int | None
+        Number of samples after the window until the target phase is
+        predicted to occur, for estimators that predict the timing of the
+        target (ETP). None for estimators that only estimate the current
+        phase (PHASTIMATE, EPN)
+    '''
+    phase: float
+    is_at_target: bool
+    samples_until_target: Optional[int] = None
+
+    def __bool__(self) -> bool:
+        return self.is_at_target
+
+
+def _phase_difference(phase: float, target_phase: float) -> float:
+    '''
+    Smallest absolute angle in degrees between two phases, handling the
+    wrap at 360
+    '''
+    return abs((phase - target_phase + 180) % 360 - 180)
+
+
+def _describe_param(value: Any) -> str:
+    '''
+    Compact representation of a parameter value for ``__repr__``
+    '''
+    if isinstance(value, np.ndarray):
+        try:
+            return _describe_filter(value)
+        except (TypeError, ValueError, IndexError):
+            return f'<array, shape {value.shape}>'
+    return repr(value)
+
+
+class Estimator(abc.ABC):
     '''
       Base model for all phase estimators. This class contains the helper
       functions, validation and base parameters needed for all estimators.
+
+      ``Estimator`` is abstract. Every estimator implements the same
+      interface, so estimators can be swapped for one another (for example
+      in :func:`EEGPhasePy.simulation.simulate`):
+
+      * ``fit(training_data, ...)`` trains or calibrates the estimator on
+        resting-state data and returns it
+      * ``estimate_phase(window)`` returns the phase in degrees at the
+        current time
+      * ``predict(window, target_phase, tolerance)`` returns a
+        :class:`PredictionResult`
+
+      ``get_params`` and ``set_params`` read and change the constructor
+      parameters, so tuned estimators can be logged and reproduced.
 
       All estimators share one timing convention: the "current time" is the
       sample immediately after the last sample of the window passed in.
@@ -44,6 +121,10 @@ class Estimator:
       ``scipy.signal`` filter design functions with ``output='sos'``. SOS is
       recommended for IIR filters: high-order IIR filters in (numerator,
       denominator) form are numerically unstable and are rejected.
+      ``ground_truth_filter`` can also be a callable that defines the ground
+      truth some other way, such as
+      :class:`~EEGPhasePy.ground_truth.EnsembleGroundTruth` (see
+      :mod:`EEGPhasePy.ground_truth`).
 
       Parameters
       ----------
@@ -54,10 +135,12 @@ class Estimator:
           second-order sections for IIR filters
       ground_truth_filter
           Filter parameters for identifying "true" phase. See
-          :cite:t:Zrenner2020-zb for an in-depth discussion
-          on "true" phase. Same formats as ``real_time_filter``
+          :cite:t:`Zrenner2020-zb` for an in-depth discussion
+          on "true" phase. Same formats as ``real_time_filter``, or a
+          callable ground truth (see :mod:`EEGPhasePy.ground_truth`)
       sampling_rate : int
-          Original sampling rate of data.
+          Original sampling rate of data. Integer-valued floats, such as
+          MNE's ``raw.info['sfreq']``, are accepted.
       window_len : int
           Window length in ms. Optional parameter to specify window length
           to run pseudo-real-time simulations or to train `window_len`
@@ -87,10 +170,12 @@ class Estimator:
             second-order sections for IIR filters
         ground_truth_filter
             Filter parameters for identifying "true" phase. See
-            :cite:t:Zrenner2020-zb for an in-depth discussion
-            on "true" phase. Same formats as ``real_time_filter``
+            :cite:t:`Zrenner2020-zb` for an in-depth discussion
+            on "true" phase. Same formats as ``real_time_filter``, or a
+            callable ground truth (see :mod:`EEGPhasePy.ground_truth`)
         sampling_rate : int
-            Original sampling rate of data.
+            Original sampling rate of data. Integer-valued floats, such as
+            MNE's ``raw.info['sfreq']``, are accepted.
         window_len : int
             Window length in ms. Optional parameter to specify window length
             to run pseudo-real-time simulations or to train `window_len`
@@ -101,19 +186,19 @@ class Estimator:
             remove after applying `real_time_filter`
         '''
 
-        _check_type(real_time_filter, ['array'])
-        _check_type(ground_truth_filter, ['array'])
-        _check_type(window_len, ['int'])
-        _check_type(window_edge, ['int'])
-        _check_type(sampling_rate, ['int'])
-
-        _check_array_dimensions(real_time_filter, [(1,), (1, 1)])
-        _check_array_dimensions(ground_truth_filter, [(1,), (1, 1)])
-
         # checks the shape (FIR, (b, a) or SOS) and that IIR filters are
         # stable, so a bad filter fails here instead of returning NaN phases
-        _check_filter_coefficients(real_time_filter, 'real_time_filter')
-        _check_filter_coefficients(ground_truth_filter, 'ground_truth_filter')
+        real_time_filter = _check_filter_coefficients(
+            real_time_filter, 'real_time_filter')[0]
+        if not callable(ground_truth_filter):
+            ground_truth_filter = _check_filter_coefficients(
+                ground_truth_filter, 'ground_truth_filter')[0]
+        sampling_rate = _check_int(sampling_rate, 'sampling_rate',
+                                   minimum=1, allow_integer_float=True)
+        window_len = _check_int(window_len, 'window_len', minimum=1,
+                                allow_integer_float=True)
+        window_edge = _check_int(window_edge, 'window_edge', minimum=1,
+                                 allow_integer_float=True)
 
         # validate edge not 0
         if int(sampling_rate * (window_edge / 1000)) == 0:
@@ -128,15 +213,176 @@ class Estimator:
                 "window_edge is too large for the given window_len. " +
                 "Please decrease window_edge or increase window_len")
 
-        self.ground_truth_filter: npt.ArrayLike = ground_truth_filter
+        self.ground_truth_filter: Union[np.ndarray, Callable] = \
+            ground_truth_filter
         self.sampling_rate: int = sampling_rate
 
-        self.real_time_filter: npt.ArrayLike = real_time_filter
+        self.real_time_filter: np.ndarray = real_time_filter
         self.window_len: int = window_len
         self.window_edge: int = window_edge
 
         # (key, analytic signal) of the last ground-truth filtered recording
         self._ground_truth_cache = None
+
+    # ------------------------------------------------------------------
+    # shared interface
+    # ------------------------------------------------------------------
+
+    @abc.abstractmethod
+    def fit(self, training_data: npt.ArrayLike, *args, **kwargs) \
+            -> 'Estimator':
+        '''
+        Train or calibrate the estimator on resting-state EEG
+
+        Parameters
+        ----------
+        training_data : array_like (n_samples,)
+            Unfiltered resting-state EEG from the target channel
+
+        Returns
+        -------
+        self
+        '''
+
+    @abc.abstractmethod
+    def estimate_phase(self, data: npt.ArrayLike) -> float:
+        '''
+        Estimate the phase at the current time, the sample immediately after
+        the window
+
+        Parameters
+        ----------
+        data : array_like (n_samples,)
+            Window of unfiltered EEG data from the target channel
+
+        Returns
+        -------
+        phase : float
+            Estimated phase in degrees in [0, 360). 0 is a peak and 180 is a
+            trough
+        '''
+
+    @abc.abstractmethod
+    def predict(self, data: npt.ArrayLike, target_phase: Union[int, float],
+                tolerance: Union[int, float] = 5) -> PredictionResult:
+        '''
+        Estimate the current phase and compare it with a target phase
+
+        Parameters
+        ----------
+        data : array_like (n_samples,)
+            Window of unfiltered EEG data from the target channel
+        target_phase : int | float
+            Target phase in degrees. 0 is a peak and 180 is a trough
+        tolerance : int | float
+            The current phase must be within ``tolerance`` degrees of
+            ``target_phase`` for ``is_at_target`` to be True
+
+        Returns
+        -------
+        prediction : PredictionResult
+        '''
+
+    def _prediction(self, phase: float, target_phase: Union[int, float],
+                    tolerance: Union[int, float],
+                    samples_until_target: Optional[int] = None) \
+            -> PredictionResult:
+        '''
+        Build the :class:`PredictionResult` for an estimated phase
+        '''
+        return PredictionResult(
+            phase=float(phase),
+            is_at_target=bool(
+                _phase_difference(phase, target_phase) <= tolerance),
+            samples_until_target=samples_until_target)
+
+    @staticmethod
+    def _check_prediction_args(target_phase,
+                               tolerance) -> Tuple[float, float]:
+        return (_check_real_number(target_phase, 'target_phase'),
+                _check_real_number(tolerance, 'tolerance',
+                                   non_negative=True))
+
+    def _check_window(self, data: npt.ArrayLike) -> np.ndarray:
+        '''
+        Validate a real-time window of raw EEG
+        '''
+        return _check_real_array(data, 'data', contents='samples',
+                                 ndim=(1,)).astype(float, copy=False)
+
+    def _ms_to_samples(self, ms: float) -> int:
+        '''
+        Convert milliseconds to samples, truncating like the rest of the
+        estimator
+        '''
+        return int((ms / 1000) * self.sampling_rate)
+
+    @classmethod
+    def _get_param_names(cls) -> list:
+        signature = inspect.signature(cls.__init__)
+        return [name for name, parameter in signature.parameters.items()
+                if name != 'self' and parameter.kind not in (
+                    parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)]
+
+    def get_params(self) -> Dict[str, Any]:
+        '''
+        Get the constructor parameters of this estimator.
+
+        ``type(estimator)(**estimator.get_params())`` creates an unfitted
+        estimator with the same settings, so the returned dict can be logged
+        or saved to reproduce a tuned estimator. Parameters tuned after
+        construction, such as those set by
+        :py:meth:`~EEGPhasePy.estimators.PHASTIMATE.optimize_parameters`, are
+        included.
+
+        Returns
+        -------
+        params : dict
+            Parameter names mapped to their current values
+        '''
+        return {name: getattr(self, name)
+                for name in self._get_param_names()}
+
+    def set_params(self, **params) -> 'Estimator':
+        '''
+        Set constructor parameters of this estimator.
+
+        The new values are validated exactly as in the constructor, so an
+        invalid combination raises and leaves the estimator unchanged.
+        Fitted state (for example ETP's ``tadj`` or EPN's weights) is kept;
+        call ``fit`` again if the change affects it.
+
+        Parameters
+        ----------
+        **params
+            Parameter names and their new values
+
+        Returns
+        -------
+        self
+        '''
+        names = self._get_param_names()
+        unknown = sorted(set(params) - set(names))
+        if unknown:
+            raise ValueError(
+                f'Invalid parameter(s) {unknown} for '
+                f'{type(self).__name__}. Valid parameters are {names}')
+
+        validated = type(self)(**{**self.get_params(), **params})
+        for name in params:
+            setattr(self, name, getattr(validated, name))
+        if 'ground_truth_filter' in params:
+            self._ground_truth_cache = None
+        return self
+
+    def __repr__(self) -> str:
+        params = ', '.join(f'{name}={_describe_param(value)}'
+                           for name, value in self.get_params().items())
+        return f'{type(self).__name__}({params})'
+
+    # ------------------------------------------------------------------
+    # filtering and ground truth
+    # ------------------------------------------------------------------
 
     def _filter_data(self, dsp_filter: npt.ArrayLike,
                      data: npt.ArrayLike) -> np.ndarray:
@@ -152,24 +398,12 @@ class Estimator:
         data : array (n_samples,)
             1D array representing window to filter
 
-        -------
         Returns
         -------
         filtered_data : array (n_samples,)
             Data after filtering
         '''
-        coefficients = np.asarray(dsp_filter)
-        form = _filter_form(coefficients)
-        if form == 'sos':
-            return signal.sosfiltfilt(coefficients, data)
-        if form == 'ba':
-            return signal.filtfilt(coefficients[0], coefficients[1], data)
-        if form == 'fir':
-            return signal.filtfilt(coefficients, 1.0, data)
-        raise ValueError(
-            'filter must be a 1D numerator or a 2-row (numerator, '
-            'denominator) array, or an (n_sections, 6) array of '
-            'second-order sections')
+        return _filtfilt(dsp_filter, data)
 
     def _ground_truth_analytic_signal(self,
                                       data: npt.ArrayLike) -> np.ndarray:
@@ -193,24 +427,60 @@ class Estimator:
             part is the filtered data and its angle is the phase in radians
         '''
         data = np.ascontiguousarray(data, dtype=float)
-        gt_filter = np.ascontiguousarray(self.ground_truth_filter,
-                                         dtype=float)
+        ground_truth = self.ground_truth_filter
 
         digest = hashlib.blake2b(digest_size=16)
         digest.update(data)
-        digest.update(gt_filter)
-        key = (data.shape, gt_filter.shape, digest.digest())
+        if callable(ground_truth):
+            ground_truth_key = ('callable', id(ground_truth))
+        else:
+            gt_filter = np.ascontiguousarray(ground_truth, dtype=float)
+            digest.update(gt_filter)
+            ground_truth_key = gt_filter.shape
+        key = (data.shape, ground_truth_key, digest.digest())
 
         cache = getattr(self, '_ground_truth_cache', None)
         if cache is not None and cache[0] == key:
             return cache[1]
 
-        analytic_signal = signal.hilbert(
-            self._filter_data(gt_filter, data))
+        if callable(ground_truth):
+            analytic_signal = np.asarray(ground_truth(data))
+            if analytic_signal.shape != data.shape:
+                raise ValueError(
+                    'ground_truth_filter returned an array of shape '
+                    f'{analytic_signal.shape} for data of shape '
+                    f'{data.shape}; it must return one value per sample')
+            if not np.iscomplexobj(analytic_signal):
+                analytic_signal = signal.hilbert(
+                    _check_real_array(analytic_signal,
+                                      'ground_truth_filter output'))
+            analytic_signal = np.array(analytic_signal, dtype=complex)
+        else:
+            analytic_signal = signal.hilbert(
+                self._filter_data(gt_filter, data))
         analytic_signal.setflags(write=False)
         self._ground_truth_cache = (key, analytic_signal)
 
         return analytic_signal
+
+    def _ground_truth_margin(self) -> int:
+        '''
+        Number of samples at each end of a recording distorted by the ground
+        truth's edge effects: the filter length, or a callable ground
+        truth's ``margin`` attribute (0 if it has none)
+        '''
+        if callable(self.ground_truth_filter):
+            margin = getattr(self.ground_truth_filter, 'margin', 0)
+            return _check_int(margin, 'ground_truth_filter.margin',
+                              minimum=0)
+        _, numerator_length, denominator_length = \
+            _check_filter_coefficients(
+                self.ground_truth_filter, 'ground_truth_filter')
+        return max(numerator_length, denominator_length)
+
+    # ------------------------------------------------------------------
+    # analysis of triggers
+    # ------------------------------------------------------------------
 
     @staticmethod
     def _format_phase(phase: np.ndarray, degree: bool,
@@ -232,15 +502,11 @@ class Estimator:
         Circular mean and standard deviation of phases given in radians.
         Both are nan when there are no phases
         '''
-        if len(phase) == 0:
-            return np.nan, np.nan
-
-        phase = phase % (2 * np.pi)
-        mean = stats.circmean(phase)
-        std = stats.circstd(phase)
-        if degree:
+        mean = circular.circular_mean(phase, degree=False)
+        std = circular.circular_std(phase, degree=False)
+        if degree and len(phase) > 0:
             return float(np.rad2deg(mean) % 360), float(np.rad2deg(std))
-        return float(mean), float(std)
+        return mean, std
 
     @staticmethod
     def _accuracy(phase: np.ndarray, target_phase: float) -> float:
@@ -293,8 +559,7 @@ class Estimator:
             The comparison result, or the computed power in microvolts squared
             when ``return_power`` is True
         '''
-        _check_type(data, ['array'])
-        _check_type(return_power, ['bool'])
+        return_power = _check_bool(return_power, 'return_power')
         if return_power:
             if power_threshold is not None:
                 raise ValueError(
@@ -305,10 +570,9 @@ class Estimator:
                     'power_threshold is required when return_power is False')
             power_threshold = _check_real_number(
                 power_threshold, 'power_threshold', non_negative=True)
-        window = _check_real_array(data, 'data', contents='samples')
-        _check_array_dimensions(window, [(1,)])
+        window = self._check_window(data)
 
-        edge = int((self.window_edge / 1000) * self.sampling_rate)
+        edge = self._ms_to_samples(self.window_edge)
         (_, numerator_length,
          denominator_length) = _check_filter_coefficients(
             self.real_time_filter)
@@ -346,6 +610,26 @@ class Estimator:
             return float(power)
         return bool(power >= power_threshold)
 
+    def _check_recording(self, data: npt.ArrayLike,
+                         triggers: npt.ArrayLike) -> Tuple[np.ndarray,
+                                                           np.ndarray]:
+        '''
+        Validate a raw recording and the trigger samples within it
+        '''
+        data = _check_real_array(data, 'data', contents='samples',
+                                 ndim=(1,))
+        triggers = _check_triggers(triggers, len(data))
+        return data, triggers
+
+    def _trigger_phases(self, data: npt.ArrayLike,
+                        triggers: npt.ArrayLike) -> np.ndarray:
+        '''
+        Ground-truth phase in radians in [-pi, pi) at each trigger
+        '''
+        data, triggers = self._check_recording(data, triggers)
+        analytic_signal = self._ground_truth_analytic_signal(data)
+        return np.angle(analytic_signal[triggers])
+
     def get_phase_from_triggers(self,
                                 data: npt.ArrayLike,
                                 triggers: npt.ArrayLike,
@@ -380,16 +664,9 @@ class Estimator:
             in degrees in [0, 360) by default. 0 is a peak and 180 is a
             trough
         '''
-        _check_type(data, ["array"])
-        _check_type(triggers, ["array"])
-        _check_type(degree, ["bool"])
-        _check_type(full_circle, ["bool"])
-        _check_array_dimensions(data, [(1,)])
-        _check_array_dimensions(triggers, [(1,)])
-
-        triggers = _check_triggers(triggers, len(data))
-        analytic_signal = self._ground_truth_analytic_signal(data)
-        phase = np.angle(analytic_signal[triggers])
+        degree = _check_bool(degree, 'degree')
+        full_circle = _check_bool(full_circle, 'full_circle')
+        phase = self._trigger_phases(data, triggers)
 
         return self._format_phase(phase, degree, full_circle)
 
@@ -397,11 +674,18 @@ class Estimator:
                                     data: npt.ArrayLike,
                                     triggers: npt.ArrayLike,
                                     tmin: Union[int, float],
-                                    tmax: Union[int, float]) -> np.ndarray:
+                                    tmax: Union[int, float],
+                                    *,
+                                    return_dropped: bool = False) \
+            -> Union[np.ndarray, Tuple[np.ndarray, np.ndarray]]:
         '''
         Get the corresponding ground-truth filtered waveform window for each
-        trigger sample. Triggers whose window would extend past either end
-        of the recording are skipped
+        trigger sample.
+
+        Triggers whose window would extend past either end of the recording
+        are dropped. When any are, a warning naming how many is logged
+        through the ``EEGPhasePy.estimators.estimator`` logger; pass
+        ``return_dropped=True`` to also get the dropped triggers.
 
         Parameters
         ----------
@@ -419,20 +703,22 @@ class Estimator:
         tmax : int | float
             The time in seconds after the trigger to include in the waveform
             window
+        return_dropped : bool
+            If True, also return the triggers that were dropped
 
         Returns
         -------
-        waveform_data : list of array (n_samples)
-            Each waveform, ``int(tmin * sampling_rate) +
-            int(tmax * sampling_rate)`` samples long
+        waveform_data : array (n_waveforms, n_window_samples)
+            One row per kept trigger, in trigger order. Each waveform is
+            ``int(tmin * sampling_rate) + int(tmax * sampling_rate)``
+            samples long
+        dropped_triggers : array (n_dropped,)
+            Only if ``return_dropped`` is True: the triggers whose window
+            did not fit in the recording
         '''
-        _check_type(data, ["array"])
-        _check_type(triggers, ["array"])
-        _check_type(tmin, ["int", "float"])
-        _check_type(tmax, ["int", "float"])
-        _check_array_dimensions(data, [(1,)])
-        _check_array_dimensions(triggers, [(1,)])
-
+        return_dropped = _check_bool(return_dropped, 'return_dropped')
+        tmin = _check_real_number(tmin, 'tmin')
+        tmax = _check_real_number(tmax, 'tmax')
         if tmin < 0:
             raise ValueError(
                 f"tmin must be non-negative, got {tmin}. tmin is the time "
@@ -451,16 +737,26 @@ class Estimator:
                 "tmin and tmax are too small for the sampling rate: the "
                 "waveform window would contain no samples")
 
-        triggers = _check_triggers(triggers, len(data))
+        data, triggers = self._check_recording(data, triggers)
         filtered_data = self._ground_truth_analytic_signal(data).real
 
-        waveform_windows = []
-        for trigger_sample in triggers:
-            start = trigger_sample - window_start_sample
-            end = trigger_sample + window_end_sample
-            if start >= 0 and end <= len(filtered_data):
-                waveform_windows.append(filtered_data[start:end].copy())
+        starts = triggers - window_start_sample
+        ends = triggers + window_end_sample
+        kept = (starts >= 0) & (ends <= len(filtered_data))
+        dropped = triggers[~kept]
 
+        offsets = np.arange(-window_start_sample, window_end_sample)
+        waveform_windows = filtered_data[triggers[kept, np.newaxis] + offsets]
+
+        if len(dropped) > 0:
+            logger.warning(
+                "Dropped %d of %d triggers whose waveform window "
+                "(%g s before to %g s after) extends past the recording "
+                "(dropped samples: %s)", len(dropped), len(triggers), tmin,
+                tmax, np.array2string(dropped, threshold=10))
+
+        if return_dropped:
+            return waveform_windows, dropped
         return waveform_windows
 
     def mean_phase_from_triggers(self,
@@ -471,7 +767,7 @@ class Estimator:
         Get the circular mean for phase from trigger samples
 
         Parameters
-        -----------
+        ----------
         data : array_like (n_samples)
             The raw (unfiltered) EEG data array
         triggers : array_like (n_triggers)
@@ -481,25 +777,32 @@ class Estimator:
             degrees (0 to 360) or radians (0 to :math:`2\\pi`)
 
         Returns
-        ---------
+        -------
         circular_mean_phase : float
             The circular mean phase. nan if there are no triggers
         '''
-        _check_type(degree, ["bool"])
-        phase_data = self.get_phase_from_triggers(
-            data, triggers, degree=False, full_circle=False)
+        degree = _check_bool(degree, 'degree')
+        phase = self._trigger_phases(data, triggers)
 
-        return self._circular_stats(phase_data, degree)[0]
+        return self._circular_stats(phase, degree)[0]
 
     def std_phase_from_triggers(self,
                                 data: npt.ArrayLike,
                                 triggers: npt.ArrayLike,
                                 degree: bool = True) -> float:
         '''
-        Get the circular standard deviation for phase from trigger samples
+        Get the circular standard deviation for phase from trigger samples.
+
+        This is :math:`\\sqrt{-2 \\ln R}`, where :math:`R` is the mean
+        resultant vector length (see
+        :py:meth:`resultant_length_from_triggers`), as computed by
+        ``scipy.stats.circstd``. It is close to the linear
+        standard deviation when phases are concentrated, and grows without
+        bound as :math:`R` approaches 0. Much of the phase-targeting
+        literature reports :math:`R` (the phase-locking value) instead.
 
         Parameters
-        -----------
+        ----------
         data : array_like (n_samples)
             The raw (unfiltered) EEG data array
         triggers : array_like (n_triggers)
@@ -509,16 +812,42 @@ class Estimator:
             deviation in degrees or radians
 
         Returns
-        --------
+        -------
         phase_circular_std : float
             The phase data's circular standard deviation. nan if there are
             no triggers
         '''
-        _check_type(degree, ["bool"])
-        phase_data = self.get_phase_from_triggers(
-            data, triggers, degree=False, full_circle=False)
+        degree = _check_bool(degree, 'degree')
+        phase = self._trigger_phases(data, triggers)
 
-        return self._circular_stats(phase_data, degree)[1]
+        return self._circular_stats(phase, degree)[1]
+
+    def resultant_length_from_triggers(self,
+                                       data: npt.ArrayLike,
+                                       triggers: npt.ArrayLike) -> float:
+        '''
+        Get the mean resultant vector length :math:`R` of the phases at the
+        trigger samples, also called the phase-locking value (PLV).
+
+        :math:`R = |\\frac{1}{n} \\sum_k e^{i \\theta_k}|` ranges from 0
+        (trigger phases spread evenly around the cycle) to 1 (every trigger
+        at the same phase). See
+        :func:`EEGPhasePy.stats.resultant_vector_length`
+
+        Parameters
+        ----------
+        data : array_like (n_samples)
+            The raw (unfiltered) EEG data array
+        triggers : array_like (n_triggers)
+            The samples at which triggers occurred
+
+        Returns
+        -------
+        R : float
+            The resultant vector length. nan if there are no triggers
+        '''
+        phase = self._trigger_phases(data, triggers)
+        return circular.resultant_vector_length(phase, degree=False)
 
     def phase_accuracy_from_triggers(self,
                                      data: npt.ArrayLike,
@@ -532,7 +861,7 @@ class Estimator:
         phase.
 
         Parameters
-        -----------
+        ----------
         data : array_like (n_samples)
             The raw (unfiltered) EEG data array
         triggers : array_like (n_triggers)
@@ -541,15 +870,14 @@ class Estimator:
             The phase to target given in degrees
 
         Returns
-        --------
+        -------
         accuracy : float
             The accuracy in decimal form. nan if there are no triggers, since
             accuracy is undefined without them (0 would mean "perfectly
             anti-phase")
         '''
         target_phase = _check_real_number(target_phase, 'target_phase')
-        phase = self.get_phase_from_triggers(
-            data, triggers, degree=False, full_circle=False)
+        phase = self._trigger_phases(data, triggers)
 
         return self._accuracy(phase, target_phase)
 
@@ -557,11 +885,14 @@ class Estimator:
                             data: npt.ArrayLike,
                             triggers: npt.ArrayLike,
                             target_phase: Optional[Union[int, float]] = None,
-                            degree: bool = True) -> dict:
+                            degree: bool = True,
+                            *,
+                            n_bootstrap: int = 0,
+                            confidence: float = 0.95,
+                            random_state: Optional[int] = None) -> dict:
         '''
-        Compute the phase at each trigger, and the circular mean, circular
-        standard deviation and accuracy of those phases, filtering the data
-        only once.
+        Compute the phase at each trigger and the circular statistics of
+        those phases, filtering the data only once.
 
         Parameters
         -----------
@@ -570,37 +901,71 @@ class Estimator:
         triggers : array_like (n_triggers)
             The samples at which triggers occurred
         target_phase : None | int | float
-            The phase that was targeted, in degrees. If None, accuracy is not
-            computed
+            The phase that was targeted, in degrees. If None, accuracy and
+            the V-test are not computed
         degree : bool
-            Optional. By default is True. Whether to return phases, mean and
-            standard deviation in degrees (0 to 360) or radians
-            (0 to :math:`2\\pi`)
+            Optional. By default is True. Whether to return phases, mean,
+            standard deviation and confidence interval in degrees (0 to 360)
+            or radians (0 to :math:`2\\pi`)
+        n_bootstrap : int
+            Number of bootstrap resamples for the confidence interval of the
+            mean phase. 0 (default) skips it
+        confidence : float
+            Confidence level of the bootstrap interval
+        random_state : int | None
+            Seed for the bootstrap, for reproducible intervals
 
         Returns
         --------
         phase_stats : dict
-            ``'phase'``: array of the phase at each trigger, ``'mean'``: the
-            circular mean, ``'std'``: the circular standard deviation and
-            ``'accuracy'``: the accuracy to ``target_phase`` (None if no
-            target phase was given). Mean, standard deviation and accuracy
-            are nan if there are no triggers
+            * ``'phase'``: array of the phase at each trigger
+            * ``'n_triggers'``: the number of triggers
+            * ``'mean'``: the circular mean
+            * ``'std'``: the circular standard deviation,
+              :math:`\\sqrt{-2 \\ln R}`
+            * ``'resultant_length'``: the mean resultant vector length
+              :math:`R` (phase-locking value)
+            * ``'rayleigh'``: :class:`~EEGPhasePy.stats.RayleighResult`
+              testing non-uniformity
+            * ``'v_test'``: :class:`~EEGPhasePy.stats.VTestResult` testing
+              concentration around ``target_phase`` (None without a target)
+            * ``'accuracy'``: the accuracy to ``target_phase`` (None without
+              a target)
+            * ``'mean_ci'``: :class:`~EEGPhasePy.stats.ConfidenceInterval`
+              of the mean phase (None if ``n_bootstrap`` is 0)
+
+            Statistics are nan if there are no triggers
         '''
-        _check_type(degree, ["bool"])
+        degree = _check_bool(degree, 'degree')
+        n_bootstrap = _check_int(n_bootstrap, 'n_bootstrap', minimum=0)
         if target_phase is not None:
             target_phase = _check_real_number(target_phase, 'target_phase')
 
-        phase = self.get_phase_from_triggers(
-            data, triggers, degree=False, full_circle=False)
+        phase = self._trigger_phases(data, triggers)
         mean, std = self._circular_stats(phase, degree)
         accuracy = None if target_phase is None \
             else self._accuracy(phase, target_phase)
+        v_test = None if target_phase is None \
+            else circular.v_test(phase, np.deg2rad(target_phase),
+                                 degree=False)
+        mean_ci = None
+        if n_bootstrap > 0:
+            mean_ci = circular.bootstrap_mean_phase_ci(
+                self._format_phase(phase, degree), confidence=confidence,
+                n_bootstrap=n_bootstrap, degree=degree,
+                random_state=random_state)
 
         return {
             'phase': self._format_phase(phase, degree),
+            'n_triggers': len(phase),
             'mean': mean,
             'std': std,
+            'resultant_length': circular.resultant_vector_length(
+                phase, degree=False),
+            'rayleigh': circular.rayleigh_test(phase, degree=False),
+            'v_test': v_test,
             'accuracy': accuracy,
+            'mean_ci': mean_ci,
         }
 
     def plot_mean_std_waveform_from_triggers(self,
@@ -693,11 +1058,10 @@ class Estimator:
         topomap_figure : matplotlib.figure.Figure
             The pyplot figure of the average voltage topography
         '''
-        data = _check_real_array(data, 'data', contents='voltage samples')
+        data = _check_real_array(data, 'data', contents='voltage samples',
+                                 ndim=(2,))
         triggers = _check_real_array(
-            triggers, 'triggers', contents='sample indices')
-        _check_array_dimensions(data, [(1, 1)])
-        _check_array_dimensions(triggers, [(1,)])
+            triggers, 'triggers', contents='sample indices', ndim=(1,))
 
         if triggers.size == 0:
             raise ValueError('triggers must contain at least one sample index')

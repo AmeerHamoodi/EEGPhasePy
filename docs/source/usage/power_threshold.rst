@@ -49,7 +49,7 @@ required in microvolts squared and the method returns a boolean.
 
    # Assume etp has already been fitted on representative training data.
    if etp.check_power_threshold(window, minimum_power):
-       samples_to_wait = etp.predict(window, target_phase=0)
+       samples_to_wait = etp.predict(window, target_phase=0).samples_until_target
        # Schedule the trigger after samples_to_wait samples.
 
 To inspect powers and derive a cutoff from representative windows, call:

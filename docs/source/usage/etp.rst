@@ -81,13 +81,14 @@ so it needs roughly 3 minutes of data. With less data, lower the ``ipi_duration`
 data is required if the training data is too short.
 
 Then, we will run a pseudo-real-time simulation using the testing signal. Here, we use the `predict` method of the `etp`
-object. `predict` returns the **number of samples to wait after the end of the window** before delivering the stimulus.
+object. `predict` returns a :class:`~EEGPhasePy.estimators.PredictionResult` whose ``samples_until_target`` is the **number of samples to wait after
+the end of the window** before delivering the stimulus. It also reports the current ``phase`` ETP estimates and whether it ``is_at_target``.
 In a real-time system this maps directly to a delay: once you have received the current window, simply wait the returned
 number of samples and then fire the stimulus. The ``target_phase`` argument is specified in **degrees**
 (e.g. ``0`` for a peak, ``180`` for a trough, ``270`` for a rising zero-crossing).
 
 The returned number of samples is never negative: ``predict`` returns the next time the target phase occurs. If your system needs time to deliver a stimulus
-after receiving a window, pass that latency (in samples) as ``min_samples_to_wait`` and ``predict`` will return the next occurrence of the target phase
+after receiving a window, pass that latency (in samples) as the keyword argument ``min_samples_to_wait`` and ``predict`` will return the next occurrence of the target phase
 that is at least that far in the future.
 
 .. testcode::
@@ -101,7 +102,7 @@ that is at least that far in the future.
    while window_start + window_len < len(testing_signal):
        window = testing_signal[window_start:window_start + window_len]
 
-       samples_to_wait = etp.predict(window, 0)
+       samples_to_wait = etp.predict(window, 0).samples_until_target
        trigger_sample = window_start + window_len + samples_to_wait
        if trigger_sample < len(testing_signal):
            triggers.append(trigger_sample)

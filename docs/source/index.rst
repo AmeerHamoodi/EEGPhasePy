@@ -24,7 +24,7 @@ We will perform mu-band phase estimation from the C3 electrode
 Real-time phase estimation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In a live experiment your amplifier sends packets of samples at a fixed rate. On each packet arrival you append the new samples to a rolling 2 s buffer, run ETP on that buffer, and schedule a trigger to fire at the sample offset ETP returns. ``predict`` returns the number of samples from the *end of the current window* at which the target phase is expected — converting that to wall-clock time (``offset / fs``) gives you how far in the future to schedule the stimulus.
+In a live experiment your amplifier sends packets of samples at a fixed rate. On each packet arrival you append the new samples to a rolling 2 s buffer, run ETP on that buffer, and schedule a trigger to fire at the sample offset ETP returns. ``predict`` returns a :class:`~EEGPhasePy.estimators.PredictionResult` whose ``samples_until_target`` is the number of samples from the *end of the current window* at which the target phase is expected — converting that to wall-clock time (``offset / fs``) gives you how far in the future to schedule the stimulus.
 
 .. code-block:: Python
    :caption: Real-time loop: rolling buffer, ETP, and trigger scheduling
@@ -57,7 +57,7 @@ In a live experiment your amplifier sends packets of samples at a fixed rate. On
 
        window = np.array(buffer)
        try:
-           offset = etp.predict(window, target_phase=0) # here we use ETP to predict the next sample of a peak on EEG
+           offset = etp.predict(window, target_phase=0).samples_until_target # here we use ETP to predict the next sample of a peak on EEG
            trigger_time = time.time() + offset / fs   # absolute wall-clock time
            trigger_sample = packet_start + packet_size + offset
            triggers.append(trigger_sample)
@@ -89,6 +89,9 @@ To quantify how well the desired phase was targetted you can use :py:meth:`~EEGP
 
    usage/guide
    usage/realtime
+   usage/simulation
+   usage/spatial_filtering
+   usage/ground_truth
    usage/precise_sleep
 
 

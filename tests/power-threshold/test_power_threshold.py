@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import scipy.signal as signal
 
-from EEGPhasePy.estimators import Estimator
+from tests.helpers import StubEstimator as Estimator
 
 
 @pytest.fixture(params=['fir', 'iir'])
@@ -146,7 +146,7 @@ def test_power_threshold_rejects_windows_too_short_for_filtering_or_edges(
 @pytest.mark.parametrize(
     'window,exception,message',
     [
-        (np.zeros((2, 100)), ValueError, 'wrong dimension.*1D'),
+        (np.zeros((2, 100)), ValueError, 'must be a 1D array'),
         (np.array(['bad'] * 100), TypeError, 'real numeric samples'),
         (np.array([1 + 1j] * 100), TypeError, 'real numeric samples'),
         (np.array([np.nan] * 100), ValueError, 'finite samples'),

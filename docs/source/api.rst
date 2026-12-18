@@ -23,6 +23,34 @@ Estimators
     :members:
     :inherited-members:
 
+.. autoclass:: EEGPhasePy.estimators.PredictionResult
+    :members:
+
+
+Simulation
+------------------
+.. automodule:: EEGPhasePy.simulation
+    :members:
+
+
+Circular statistics
+--------------------
+.. automodule:: EEGPhasePy.stats
+    :members:
+
+
+Spatial filters
+------------------
+.. automodule:: EEGPhasePy.spatial
+    :members:
+
+
+Ground truth
+------------------
+.. automodule:: EEGPhasePy.ground_truth
+    :members:
+    :special-members: __call__
+
 
 Visualization
 ------------------
