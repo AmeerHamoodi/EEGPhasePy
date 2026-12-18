@@ -9,6 +9,12 @@ from typing import Iterator, Optional
 _QOS_CLASS_USER_INTERACTIVE = 0x21
 _QOS_CLASS_DEFAULT = 0x15
 
+# Longest single time.sleep() call. macOS may wake a sleeping thread well
+# after its deadline (tens of ms for a ~100 ms sleep on CI runners, as the
+# allowed lateness grows with the sleep length), so there the wait is split
+# into short sleeps, rechecking the clock after each one.
+_MAX_SLEEP_CHUNK = 0.001 if sys.platform == 'darwin' else float('inf')
+
 _libsystem: Optional[ctypes.CDLL] = None
 _libsystem_loaded = False
 
@@ -83,9 +89,10 @@ def precise_sleep(duration: float) -> None:
     deadline-based hybrid strategy: sleep in larger chunks while there is
     still time remaining, then do a short busy-wait for the final few
     milliseconds to more closely match the target deadline. On macOS the
-    thread is raised to the user-interactive QoS class for the duration of
-    the wait, which removes timer coalescing and keeps the busy-wait from
-    being deprioritised.
+    sleep phase is split into 1 ms sleeps, because a single long sleep can
+    wake tens of milliseconds late, and the thread is raised to the
+    user-interactive QoS class for the duration of the wait so the
+    busy-wait is not deprioritised.
 
     Parameters
     ----------
@@ -113,7 +120,8 @@ def precise_sleep(duration: float) -> None:
                 remaining = end_time - time.perf_counter()
                 if remaining <= busy_wait_duration:
                     break
-                time.sleep(max(0.0, remaining - busy_wait_duration))
+                time.sleep(min(remaining - busy_wait_duration,
+                               _MAX_SLEEP_CHUNK))
 
         while time.perf_counter() < end_time:
             pass
