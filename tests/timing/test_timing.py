@@ -1,4 +1,6 @@
+import os
 import statistics
+import sys
 import time
 
 import pytest
@@ -16,18 +18,33 @@ def _overshoots(requested_duration, attempts):
     return overshoots
 
 
-# A non-RTOS cannot promise every wake-up (shared CI runners, macOS in
-# particular, preempt busy threads now and then), so these tests check that
-# precise_sleep never returns early, is accurate in the typical case, and is
-# within 3 ms for the large majority of attempts.
-@pytest.mark.parametrize(
-    "requested_duration, attempts",
-    [(0.005, 50), (0.05, 50), (0.1, 10)],
-)
-def test_precise_sleep_is_precise(requested_duration, attempts):
+DURATIONS = [(0.005, 50), (0.05, 50), (0.1, 10)]
+
+# GitHub's macOS runners are small shared VMs that pause a busy-waiting
+# process for tens of milliseconds now and then, which no code in
+# precise_sleep can prevent. The precision checks are skipped there only;
+# they still run on real Macs and on the Linux and Windows runners.
+ON_MACOS_CI = sys.platform == "darwin" and bool(os.environ.get("CI"))
+
+
+@pytest.mark.parametrize("requested_duration, attempts", DURATIONS)
+def test_precise_sleep_never_returns_early(requested_duration, attempts):
     overshoots = _overshoots(requested_duration, attempts)
 
     assert min(overshoots) >= 0
+
+
+# A non-RTOS cannot promise every wake-up, so this checks that precise_sleep
+# is accurate in the typical case and within 3 ms for the large majority of
+# attempts.
+@pytest.mark.skipif(
+    ON_MACOS_CI,
+    reason="GitHub's macOS runners preempt busy-waiting processes",
+)
+@pytest.mark.parametrize("requested_duration, attempts", DURATIONS)
+def test_precise_sleep_is_precise(requested_duration, attempts):
+    overshoots = _overshoots(requested_duration, attempts)
+
     assert statistics.median(overshoots) < 0.001
     within_tolerance = sum(overshoot < 0.003 for overshoot in overshoots)
     assert within_tolerance >= 0.9 * attempts

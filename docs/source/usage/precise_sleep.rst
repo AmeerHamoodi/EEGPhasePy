@@ -7,6 +7,13 @@ and sending the trigger should be as consistent as possible. The
 number of seconds using a combination of regular sleeping and a short final
 busy-wait.
 
+.. warning::
+
+   macOS is not recommended for experiments that need exact stimulus delays.
+   Waits on macOS are usually accurate, but the operating system can pause the
+   process partway through a wait and make it tens of milliseconds late. See
+   :ref:`precise-sleep-platforms`.
+
 Using ``precise_sleep``
 -----------------------
 
@@ -75,6 +82,42 @@ durations:
    )
 
    print(f"Trials within 1 ms: {successful_trials}/{len(results)}")
+
+.. _precise-sleep-platforms:
+
+Platform differences
+--------------------
+
+For waits longer than 50 ms, ``precise_sleep`` sleeps until shortly before
+the deadline and busy-waits (repeatedly checks the clock) for the rest; waits
+of 50 ms or less are a busy-wait throughout. A busy-wait ends on time but
+keeps one CPU core fully occupied, so it is kept short where the platform
+allows. How it behaves depends on the operating system:
+
+Linux
+   Sleeps, then busy-waits for the last 10 ms.
+
+Windows
+   Sleeps, then busy-waits for the last 10 ms. On Python 3.10, where
+   ``time.sleep`` can only wake on the ~15.6 ms system timer tick, the
+   busy-wait covers the last 20 ms. Python 3.11 and later use a
+   high-resolution timer.
+
+macOS
+   ``time.sleep`` can wake tens of milliseconds late, even for sleeps of
+   1 ms, so ``precise_sleep`` busy-waits for the whole duration of every wait and asks macOS
+   to run the thread at its highest priority while it waits. This uses one CPU
+   core for as long as the wait lasts. It makes the typical wait accurate, but
+   macOS can still pause the process during a wait, making that wait tens of
+   milliseconds late. This happens regularly on GitHub's shared macOS
+   runners, which is why the test suite skips its precision checks there.
+   On a real Mac it depends on the hardware and on what else is running.
+
+On every platform ``precise_sleep`` never returns early. If an experiment
+needs exact delays, run it on Linux or Windows. If you have to use macOS,
+measure the wait many times on that computer, with the experiment's other
+software running, before relying on it (see `Testing timing reliability`_
+and :doc:`realtime`).
 
 ``precise_sleep`` reduces timing jitter on general-purpose operating systems,
 but it does not provide a hard real-time guarantee. For experiments that

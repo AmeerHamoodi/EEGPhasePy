@@ -115,6 +115,10 @@ def precise_sleep(duration: float) -> None:
     This is not a real-time operating system guarantee. It reduces jitter for
     trigger timing on non-RTOS systems, but OS scheduling and hardware latency
     can still affect the final delivery time. It never returns early.
+
+    macOS is not recommended when exact delays matter: even with the
+    busy-wait, macOS can pause the process during a wait and make it tens of
+    milliseconds late. Measure the wait on the computer you will use.
     """
     if duration < 0:
         raise ValueError("duration must be non-negative")
