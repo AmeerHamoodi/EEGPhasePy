@@ -15,6 +15,15 @@ _QOS_CLASS_DEFAULT = 0x15
 # into short sleeps, rechecking the clock after each one.
 _MAX_SLEEP_CHUNK = 0.001 if sys.platform == 'darwin' else float('inf')
 
+# Time left for the final busy-wait. It must exceed the worst oversleep of
+# time.sleep(). Before Python 3.11, time.sleep() on Windows wakes on the
+# system timer tick (about 15.6 ms), so it can overshoot by a whole tick;
+# 3.11+ uses a high-resolution timer.
+if sys.platform == 'win32' and sys.version_info < (3, 11):
+    _BUSY_WAIT_DURATION = 0.02
+else:
+    _BUSY_WAIT_DURATION = 0.01
+
 _libsystem: Optional[ctypes.CDLL] = None
 _libsystem_loaded = False
 
@@ -92,7 +101,9 @@ def precise_sleep(duration: float) -> None:
     sleep phase is split into 1 ms sleeps, because a single long sleep can
     wake tens of milliseconds late, and the thread is raised to the
     user-interactive QoS class for the duration of the wait so the
-    busy-wait is not deprioritised.
+    busy-wait is not deprioritised. On Windows with Python 3.10, whose
+    sleeps are rounded to the ~15.6 ms system timer tick, the busy-wait
+    covers the last 20 ms instead of 10 ms.
 
     Parameters
     ----------
@@ -112,7 +123,7 @@ def precise_sleep(duration: float) -> None:
         return
 
     end_time = time.perf_counter() + duration
-    busy_wait_duration = 0.01
+    busy_wait_duration = _BUSY_WAIT_DURATION
 
     with _high_priority():
         if duration > 0.05:
