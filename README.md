@@ -15,7 +15,7 @@ EEGPhasePy includes implementations of various EEG phase estimation algorithms �
 - **ETP** — Educated Temporal Prediction ([Shirinpour et al., 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC8293904/)): uses average interpeak-interval to determine time to next target phase. Similar accuracy to AR with the added benefit of working well with amplifiers that have low packet send rates.
 - **PHASTIMATE** — Autoregressive phase estimator ([Zrenner et al., 2020](https://pubmed.ncbi.nlm.nih.gov/29191438/)): uses an AR model to compensate for filter edge effects and extracts instantaneous phase via the Hilbert transform. Estimates ongoing phase rather than predicting.
 - **EPN** — EEG Phase Prediction Network ([Liu et al., 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11876478/)): a small neural network trained on each participant's resting-state EEG that maps a raw EEG window directly to the current phase. Implemented in NumPy, so no deep learning framework is required.
-- **Parameter optimization** — Bayesian and genetic optimization (via `bayesian-optimization` and `PyGAD`) over AR order and window edge for PHASTIMATE. Improve accuracy of the AR model on a participant-by-participant basis.
+- **Parameter optimization** — Bayesian and genetic optimization (via `bayesian-optimization` and `PyGAD`, installed with `pip install "eegphasepy[optimize]"`) over AR order and window edge for PHASTIMATE. Improve accuracy of the AR model on a participant-by-participant basis.
 - **Visualization** — Polar phase histograms, average ± std pre/post-trigger waveforms, and trigger-locked voltage topographies via `matplotlib`.
 - Supports Python 3.9–3.13.
 
@@ -38,6 +38,12 @@ Full documentation including API reference, usage guides, and examples is availa
 
 ```bash
 pip install eegphasepy
+```
+
+PHASTIMATE parameter optimization (Bayesian and genetic) needs two extra dependencies, installed with:
+
+```bash
+pip install "eegphasepy[optimize]"
 ```
 
 ## Quick start

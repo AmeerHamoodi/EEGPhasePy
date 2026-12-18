@@ -17,11 +17,13 @@ sys.path.append("../../..")
 # Generate the simulated training and testing EEG data
 
 # %%
+rng = np.random.default_rng(0)
+
 fs = 2000
 time_data = np.arange(0, 200, 1/fs)
 
 signal_clean = np.sin(2 * np.pi * 10 * time_data)
-signal_noisy = signal_clean + np.random.normal(0, 2, len(time_data))
+signal_noisy = signal_clean + rng.normal(0, 2, len(time_data))
 
 # %% [markdown]
 # Define the real-time and ground-truth alpha bandpass filters.
@@ -58,6 +60,9 @@ def run_phastimate_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=
     window_len = int(0.5*fs)
     window_step = int(0.06*fs)  # using a step of 60 ms
     isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
+    # random 0-100 ms jitter on the ISI, as in real experiments (see the note
+    # at the end of this example for why it matters here)
+    isi_jitter = int(0.1*fs)
 
     triggers = []
 
@@ -68,7 +73,7 @@ def run_phastimate_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=
         if phastimate.predict(window, target_phase, tolerance):
             triggers.append(window_i + window_len)
             # refractory period: the next window ends one ISI after the trigger
-            window_i += isi
+            window_i += isi + rng.integers(0, isi_jitter)
             continue
 
         window_i += window_step
@@ -120,4 +125,16 @@ polar_hist_fig, waveform_fig = run_phastimate_sim(
 
 
 # %% [markdown]
-# The mean phase should be within 5deg of our target phase. A standard deviation between 50-70 degrees appears to be normal based on a range of published literature. Accuracy should be interepreted keeping in mind that 50% indicates completely random phase locking, 0% indicates anti-phase locking and 100% is perfect phase locking.
+# .. note::
+#    Why jitter the ISI? This simulated alpha is exactly 10 Hz, so a 60 ms step moves the phase
+#    by 216° per window and a 2 s ISI is a whole number of cycles. Without jitter, every window
+#    after a trigger lands on the same five phases (54°, 126°, 198°, 270° and 342° here), and
+#    none of them is a peak or a trough. Triggers then cluster on the nearest grid phase: with a
+#    fixed 2 s ISI, trough targeting lands around 192-197° and peak targeting around 350°,
+#    while rising-phase targeting (270°, on the grid) looks almost perfect. That offset is an
+#    artifact of the simulation, not a bias of the AR model: with the jitter, the mean phase for
+#    every target is within sampling error of the target. Real EEG is not perfectly periodic and
+#    real experiments jitter the ISI, but keep this in mind when simulating with pure sinusoids.
+#
+# The mean phase should be close to the target phase. With about 40 triggers and a spread of about 20°, the
+# standard error of the mean is about 3°, so differences of up to about 7° can come from sampling alone. A standard deviation between 50-70 degrees appears to be normal based on a range of published literature. Accuracy should be interepreted keeping in mind that 50% indicates completely random phase locking, 0% indicates anti-phase locking and 100% is perfect phase locking.

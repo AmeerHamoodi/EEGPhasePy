@@ -16,26 +16,32 @@ Genetic optimization of PHASTIMATE parameters
 
 # %%
 from EEGPhasePy.estimators import PHASTIMATE
+import logging
 import sys
 import numpy as np
 import scipy.signal as signal
 
 sys.path.append("../../..")
 
+# optimize_parameters reports progress through Python's logging module
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
 
 # %% [markdown]
-# Generate the simulated training and testing EEG data
+# Generate the simulated training and testing EEG data. We use 30 s of training data to keep this
+# example fast; a few minutes of resting-state EEG is more typical in practice.
 
 # %%
+rng = np.random.default_rng(0)
+
 fs = 2000
-time_data = np.arange(0, 90, 1/fs)
+training_time = np.arange(0, 30, 1/fs)
+testing_time = np.arange(0, 90, 1/fs)
 
-training_signal_clean = np.sin(2 * np.pi * 10 * time_data)
-training_signal = training_signal_clean + \
-    np.random.normal(0, 2, len(time_data))
-
-testing_signal_clean = np.sin(2 * np.pi * 10 * time_data)
-testing_signal = testing_signal_clean + np.random.normal(0, 2, len(time_data))
+training_signal = np.sin(2 * np.pi * 10 * training_time) + \
+    rng.normal(0, 2, len(training_time))
+testing_signal = np.sin(2 * np.pi * 10 * testing_time) + \
+    rng.normal(0, 2, len(testing_time))
 
 # %% [markdown]
 # Define the real-time and ground-truth alpha bandpass filters.
@@ -58,22 +64,58 @@ gt_filter = signal.firwin(300, [8, 12], fs=fs, pass_zero=False)
 phastimate = PHASTIMATE(rt_filter, gt_filter, fs)
 
 # %% [markdown]
-# Now we will run the genetic optimization algorithm using the `optimize_parameters` method with the `method` argument being set to genetic. This method will update the `window_edge` and `ar_order` that result in the best phase estimation accuracy
+# Now we will run the genetic optimization algorithm using the `optimize_parameters` method with the `method` argument set to
+# ``"genetic"``. Once the search finishes, it sets `window_edge` and `ar_order` to the best values found and returns a summary.
+#
+# Both optimizers share the same search space, simulation and objective, so their results are
+# directly comparable. By default ``window_edge`` is searched from 5 ms to min(60 ms, ``window_len`` / 8)
+# and ``ar_order`` from 1 to min(10 % of ``sampling_rate``, the samples left after removing the largest edge, minus 1).
+# Both ranges can be changed with ``edge_bounds`` and ``ar_order_bounds``.
+#
+# By default each candidate is scored with ``objective="phase_error"``: the phase is estimated at every
+# step of a pseudo-real-time simulation (every 20 ms by default) and compared with the ground-truth
+# phase, giving ``1 - mean absolute circular error / 180°`` (1 is perfect, 0.5 is chance). Because every
+# window counts, this is much less noisy than scoring only the windows that trigger. To tune for a
+# specific target phase instead, use ``objective="trigger_accuracy"`` with ``target_phase`` (in degrees).
+#
+# ``validation_split=0.25`` holds out the last quarter of the training data. The search never sees it, so
+# ``validation_score`` is an unbiased estimate of how well the chosen parameters generalize, unlike
+# ``score``, which is measured on the data used to pick them.
 
 # %% [markdown]
 # .. note::
-#    Keep in mind that running these optimizations is very time consuming. It can take over 10 minutes to run the optimization.
+#    The defaults (``sol_per_pop=10``, ``num_generations=10``) score about 100 candidates, the same budget as the
+#    Bayesian defaults. Each evaluation simulates the whole recording, so a full run takes a few minutes on a few
+#    minutes of data. To keep the documentation build fast, this example uses a smaller population and fewer
+#    generations; ``random_state`` makes the run reproducible.
 
 # %%
-phastimate.optimize_parameters(training_signal, 'genetic')
+result = phastimate.optimize_parameters(
+    training_signal, 'genetic',
+    validation_split=0.25,
+    sol_per_pop=6, num_generations=5,
+    random_state=0)
+print(result)
 
-# After completing the optimization, the `window_edge` and `ar_order` are automatically updated to the optimal values.
+# %% [markdown]
+# The best score is well above chance (0.5), and the validation score is close to it, so the chosen
+# parameters are not just fitted to noise in the search data. On this simulated signal the score surface is
+# flat near its optimum (many ``window_edge``/``ar_order`` pairs score 0.92-0.93), so the initial population
+# already contains a near-optimal candidate and the best score can plateau from the first generation. On real
+# EEG, where the surface is less forgiving, later generations matter more.
+#
+# Earlier versions of this example scored only the few windows that happened to trigger, with a population of 5.
+# The best accuracy then stayed near chance (about 0.58) in every generation, because that objective is too
+# noisy for a small population to make progress. The ``phase_error`` objective, which scores every window, fixes that.
+#
+# Finally, we use the optimized estimator in a pseudo-real-time simulation on separate testing data.
 
 # %%
 window_i = 2*fs
 window_len = int(0.5*fs)
 window_step = int(0.06*fs)  # using a step of 60 ms
 isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
+isi_jitter = int(0.1*fs)  # random 0-100 ms ISI jitter, as in real experiments
 
 triggers = []
 
@@ -83,10 +125,13 @@ while window_i + window_len < len(testing_signal):
     if phastimate.predict(window, 0, 15):
         triggers.append(window_i + window_len)
         # refractory period: the next window ends one ISI after the trigger
-        window_i += isi
+        window_i += isi + rng.integers(0, isi_jitter)
         continue
 
     window_i += window_step
+
+print("Accuracy on the testing signal:",
+      phastimate.phase_accuracy_from_triggers(testing_signal, triggers, 0))
 
 polar_hist_fig = phastimate.polar_histogram_from_triggers(
     testing_signal, triggers)
