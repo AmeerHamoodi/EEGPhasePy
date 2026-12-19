@@ -2,13 +2,13 @@
 # change with whatever is newest on the day. Used by Read the Docs and the
 # docs CI job; Dependabot proposes updates. Install with:
 #   pip install -r docs/requirements.txt -e .
-sphinx==8.1.3
-sphinx-rtd-theme==3.0.2
-sphinxcontrib-bibtex==2.6.5
-sphinx-gallery==0.19.0
-matplotlib==3.10.5
-numpy==2.3.2
-scipy==1.16.1
-mne==1.10.1
-bayesian-optimization==3.1.0
-pygad==3.5.0
+sphinx==9.2.0
+sphinx-rtd-theme==3.1.0
+sphinxcontrib-bibtex==2.7.0
+sphinx-gallery==0.22.1
+matplotlib==3.11.2
+numpy==2.5.5
+scipy==1.18.1
+mne==1.13.2
+bayesian-optimization==3.4.0
+pygad==3.9.2
