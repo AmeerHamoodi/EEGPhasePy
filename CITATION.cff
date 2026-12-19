@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: >-
+  If you use EEGPhasePy in your research, please cite it as below, along with
+  the papers of the algorithms you use (see the README).
+type: software
+title: "EEGPhasePy: A toolbox for real-time EEG phase estimation"
+version: 0.0.8
+doi: 10.5281/zenodo.21854656
+date-released: 2026-08-03
+license: BSD-3-Clause
+repository-code: https://github.com/AmeerHamoodi/EEGPhasePy
+url: https://eegphasepy.readthedocs.io
+keywords:
+  - EEG
+  - phase estimation
+  - brain-state-dependent stimulation
+  - TMS
+  - real-time
+authors:
+  - family-names: Hamoodi
+    given-names: Ameer
+  - family-names: Brodbeck
+    given-names: Christian
+  - family-names: Ali
+    given-names: Ammar
+  - family-names: Hussain
+    given-names: Mustaali
+  - family-names: Nelson
+    given-names: Aimee

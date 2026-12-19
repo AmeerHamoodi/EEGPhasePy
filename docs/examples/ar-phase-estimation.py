@@ -6,11 +6,10 @@ Alpha phase estimation using PHASTIMATE
 
 # %%
 from EEGPhasePy.estimators import PHASTIMATE
-import sys
+from EEGPhasePy.simulation import simulate
 import numpy as np
 import scipy.signal as signal
 
-sys.path.append("../../..")
 
 
 # %% [markdown]
@@ -45,10 +44,10 @@ gt_filter = signal.firwin(300, [8, 12], fs=fs, pass_zero=False)
 phastimate = PHASTIMATE(rt_filter, gt_filter, fs, window_edge=35, ar_order=15)
 
 # %% [markdown]
-# Now, we will run a pseudo-real-time simulation using the testing signal. Here, we use the `predict` method of the `phastimate`
-# object. `predict` works by returning a boolean value about whether the current phase is your target phase. A tolerance value may also be
-# passed in. By default tolerance is 5 degrees. Tolerance indicates how close the current phase must be to the target phase for `predict`
-# to return `True`. If you are finding that the time between phases being identified is too long you can try increasing tolerance. It is important to note that higher tolerance values will naturally reduce accuracy of this model.
+# Now, we will run a pseudo-real-time simulation using the testing signal with `EEGPhasePy.simulation.simulate`, which passes each
+# window to the `predict` method of the `phastimate` object. `predict` returns a `PredictionResult` whose `is_at_target` says whether the
+# current phase is your target phase. A tolerance value may also be passed in. By default tolerance is 5 degrees. Tolerance indicates how
+# close the current phase must be to the target phase for `is_at_target` to be `True`. If you are finding that the time between phases being identified is too long you can try increasing tolerance. It is important to note that higher tolerance values will naturally reduce accuracy of this model.
 # Additionally, you may not want to use this model if your amplifier has a low packet send rate. The original paper implementing AR phase estimation in real-time had a packet send rate of 500 Hz. At lower rates
 # the model has fewer attempts to detect the target phase and as a result the experimenter will have less control over the inter-stimulus interval.
 
@@ -56,27 +55,17 @@ phastimate = PHASTIMATE(rt_filter, gt_filter, fs, window_edge=35, ar_order=15)
 
 
 def run_phastimate_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
-    window_i = 2*fs
-    window_len = int(0.5*fs)
-    window_step = int(0.06*fs)  # using a step of 60 ms
-    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
-    # random 0-100 ms jitter on the ISI, as in real experiments (see the note
-    # at the end of this example for why it matters here)
-    isi_jitter = int(0.1*fs)
-
-    triggers = []
-
-    while window_i + window_len < len(signal_noisy):
-        window = signal_noisy[window_i:window_i + window_len]
-
-        # the third parameter in `phastimate.predict` indicates the tolerance in degrees
-        if phastimate.predict(window, target_phase, tolerance):
-            triggers.append(window_i + window_len)
-            # refractory period: the next window ends one ISI after the trigger
-            window_i += isi + rng.integers(0, isi_jitter)
-            continue
-
-        window_i += window_step
+    # a new window every 60 ms and a 2 s minimum inter-stimulus interval,
+    # with a random 0-100 ms jitter on the ISI as in real experiments (see the
+    # note at the end of this example for why it matters here)
+    result = simulate(phastimate, signal_noisy, target_phase,
+                      tolerance=tolerance,
+                      packet_size=int(0.06*fs),
+                      refractory=int(2*fs),
+                      refractory_jitter=int(0.1*fs),
+                      start=2*fs + int(0.5*fs),
+                      random_state=rng)
+    triggers = result.triggers
 
     polar_hist_fig = phastimate.polar_histogram_from_triggers(
         signal_noisy, triggers)
@@ -99,7 +88,7 @@ def run_phastimate_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=
 
 # %% [markdown]
 # All estimators in EEGPhasePy contain a ``predict`` method that takes the unfiltered
-# sliding window data as an argument. With PHASTIMATE, ``predict`` returns ``True``
+# sliding window data as an argument. With PHASTIMATE, ``predict(...).is_at_target`` is ``True``
 # when the current phase matches the target phase within the given tolerance. We target
 # alpha peaks first (``target_phase = 0``).
 

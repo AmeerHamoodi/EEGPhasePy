@@ -21,26 +21,34 @@ source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -e ".[test]"
 ```
 
-To also work on the documentation, install the docs dependencies:
+To also work on the documentation, install the pinned docs dependencies:
 
 ```bash
-pip install -e ".[docs]"
+pip install -r docs/requirements.txt -e .
 ```
 
 ## Running the tests
 
 ```bash
+flake8 EEGPhasePy
 pytest
 ```
 
+Tests that use real EEG (the `resting_state_eeg` fixture) download one recording from OpenNeuro on first use and are skipped on GitHub Actions.
+
 ## Building the documentation
 
+CI builds the documentation with warnings treated as errors, running every gallery example. Do the same before opening a pull request:
+
 ```bash
-cd docs
-make html
+python -m sphinx -W --keep-going -b html docs/source docs/build/html
 ```
 
 The built HTML will be at `docs/build/html/index.html`.
+
+## Adding an estimator
+
+See [Adding an estimator](https://eegphasepy.readthedocs.io/en/latest/usage/adding_estimator.html) for the base class contract, the validation helpers, and the tests and documentation a new estimator needs.
 
 ## Submitting a pull request
 
@@ -48,3 +56,15 @@ The built HTML will be at `docs/build/html/index.html`.
 2. Add or update tests to cover your changes.
 3. Add or update the relevant documentation.
 4. Open a pull request against `master` on the main repository.
+
+## Releasing
+
+1. Update `version` in `pyproject.toml` and `CITATION.cff`.
+2. Merge to `master`, then tag the merge commit and push the tag:
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+The release workflow checks that the tag matches the package version, builds the sdist and wheel, publishes them to PyPI and creates a GitHub release. With the Zenodo–GitHub integration enabled, the release is archived with its own DOI.

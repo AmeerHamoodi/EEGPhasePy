@@ -20,37 +20,21 @@ Power-thresholded EEG phase estimation
 
 # %%
 from EEGPhasePy.estimators import ETP
-import sys
 import numpy as np
 import scipy.signal as signal
 import matplotlib.pyplot as plt
-import mne
-import openneuro
 
-sys.path.append("../../..")
 
 
 # %% [markdown]
-# Download and load the same eyes-closed resting-state recording used in the
-# ETP example.
+# Load the same eyes-closed resting-state recording (channel O1) used in the
+# ETP example. It is included with the examples, so no download is needed; see
+# the ETP example for how to download the full recording from OpenNeuro.
 
 # %%
-openneuro.download(
-    dataset='ds004504',
-    tag='1.0.8',
-    target_dir='ds004504',
-    include=['sub-001']
-)
-
-raw_rs = mne.io.read_raw_eeglab(
-    'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set',
-    preload=True,
-    verbose=False
-)
-
-fs_rs = int(raw_rs.info['sfreq'])
-raw_rs.pick(['O1'])
-rs_signal = raw_rs.get_data()[0] * 1e6
+recording = np.load('ds004504_sub-001_O1.npz')
+fs_rs = int(recording['sfreq'])
+rs_signal = recording['data'].astype(float) * 1e6  # volts to microvolts
 
 
 # %% [markdown]
@@ -162,7 +146,8 @@ def run_etp_sim(power_threshold=None):
         windows_passing_power += 1
 
         try:
-            samples_to_wait = etp_rs.predict(window, target_phase=0)
+            samples_to_wait = etp_rs.predict(
+                window, target_phase=0).samples_until_target
             trigger_sample = (
                 window_i + window_len_rs + samples_to_wait)
             if 0 <= trigger_sample < len(testing_signal_rs):

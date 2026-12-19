@@ -8,18 +8,15 @@ Alpha phase estimation using EPN
 # If you use EPN in your research, please cite :cite:t:`Liu2025-epn`.
 #
 # Two examples are provided: one using a simulated alpha signal and one using real resting state EEG from OpenNeuro dataset ds004504 (eyes-closed resting state, 500 Hz).
-# Installation of mne and openneuro are necessary for this tutorial.
+# The resting-state recording is included with the examples, so no extra downloads are needed.
 
 # %%
 from EEGPhasePy.estimators import EPN
-import sys
+from EEGPhasePy.simulation import simulate
 import numpy as np
 import scipy.signal as signal
 import matplotlib.pyplot as plt
-import mne
-import openneuro
 
-sys.path.append("../../..")
 
 
 # %% [markdown]
@@ -77,24 +74,12 @@ plt.show()
 
 
 def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
-    window_i = 2*fs
-    window_len = int(0.5*fs)
-    window_step = int(0.002*fs)  # using a step of 2 ms
-    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
-
-    triggers = []
-
-    while window_i + window_len < len(testing_signal):
-        window = testing_signal[window_i:window_i + window_len]
-
-        # the third parameter in `epn.predict` indicates the tolerance in degrees
-        if epn.predict(window, target_phase, tolerance):
-            triggers.append(window_i + window_len)
-            # refractory period: the next window ends one ISI after the trigger
-            window_i += isi
-            continue
-
-        window_i += window_step
+    # a new window every 2 ms and a 2 s minimum inter-stimulus interval
+    result = simulate(epn, testing_signal, target_phase, tolerance=tolerance,
+                      packet_size=int(0.002*fs),
+                      refractory=int(2*fs),
+                      start=2*fs + int(0.5*fs))
+    triggers = result.triggers
 
     polar_hist_fig = epn.polar_histogram_from_triggers(
         testing_signal, triggers)
@@ -117,8 +102,8 @@ def run_epn_sim(target_phase, tolerance, accuracy_target, tmin=0.1, tmax=0.1):
 
 # %% [markdown]
 # All estimators in EEGPhasePy contain a ``predict`` method that takes the unfiltered sliding window data as an argument. Like PHASTIMATE, EPN estimates the
-# phase at the current time, so ``predict`` returns ``True`` when the current phase matches the target phase within the given tolerance. The phase EPN estimates
-# is the phase at the sample immediately after the window, so the trigger sample is ``window_i + window_len``.
+# phase at the current time, so ``predict(...).is_at_target`` is ``True`` when the current phase matches the target phase within the given tolerance. The phase EPN estimates
+# is the phase at the sample immediately after the window, so with no latency ``simulate`` places the trigger at the sample after the window.
 #
 # Since EPN only tells us whether the current phase is the target phase, it needs to be run often. Here we pass in a new window every 2 ms, which is the same as an
 # amplifier sending a packet at 500 Hz. We target alpha peaks first (``target_phase = 0``).
@@ -154,31 +139,26 @@ polar_hist_fig, waveform_fig = run_epn_sim(
 # ``ds004504`` — *"A dataset of EEG recordings from: Alzheimer's disease,
 # Frontotemporal dementia and Healthy subjects"*. We will use the eyes-closed resting state recording from subject 1 (sub-001).
 #
-# The recording is ~10 minutes long at 500 Hz, which is the same sampling rate used by :cite:t:`Liu2025-epn`.
+# The recording is ~10 minutes long at 500 Hz. To keep the documentation build
+# independent of OpenNeuro, the O1 channel is included with EEGPhasePy's
+# examples (``ds004504_sub-001_O1.npz``; the dataset is CC0). To use the full
+# recording, download it with ``openneuro-py`` and load the EEGLAB ``.set``
+# file with MNE:
 #
-# We download only subject 1's files using ``openneuro-py``, then load the
-# EEGLAB ``.set`` file with MNE.
+# .. code-block:: python
+#
+#    openneuro.download(dataset='ds004504', tag='1.0.8', target_dir='ds004504',
+#                       include=['sub-001'])
+#    raw = mne.io.read_raw_eeglab(
+#        'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set', preload=True)
+#    rs_signal = raw.get_data(picks=['O1'])[0]
 
 # %%
-openneuro.download(
-    dataset='ds004504',
-    tag='1.0.8',
-    target_dir='ds004504',
-    include=['sub-001']
-)
-
-# %%
-raw_rs = mne.io.read_raw_eeglab(
-    'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set',
-    preload=True,
-    verbose=False
-)
-
-fs_rs = int(raw_rs.info['sfreq'])  # 500 Hz
+recording = np.load('ds004504_sub-001_O1.npz')
+fs_rs = int(recording['sfreq'])  # 500 Hz
 
 # We will perform estimation from O1 since it tends to have prominent alpha activity
-raw_rs.pick_channels(['O1'])
-rs_signal = raw_rs.get_data()[0]
+rs_signal = recording['data'].astype(float)
 
 # %% [markdown]
 # Define the alpha bandpass filters for 500 Hz. Since we have access to the full recording when applying the ground truth filter, we can use a high order filter.
@@ -207,23 +187,12 @@ epn_rs.fit(training_signal_rs, random_state=0)
 # Run the pseudo-real-time simulation on the held-out testing signal, targeting alpha peaks (phase = 0) with a new window every 2 ms.
 
 # %%
-window_i_rs = 2 * fs_rs
-window_len_rs = int(0.5 * fs_rs)
-window_step_rs = int(0.002 * fs_rs)
-isi_rs = int(2 * fs_rs)  # minimum inter-stimulus interval of 2 s
-
-triggers_rs = []
-
-while window_i_rs + window_len_rs < len(testing_signal_rs):
-    window = testing_signal_rs[window_i_rs:window_i_rs + window_len_rs]
-
-    if epn_rs.predict(window, 0, 10):
-        triggers_rs.append(window_i_rs + window_len_rs)
-        # refractory period: the next window ends one ISI after the trigger
-        window_i_rs += isi_rs
-        continue
-
-    window_i_rs += window_step_rs
+# a new window every 2 ms and a 2 s minimum inter-stimulus interval
+result_rs = simulate(epn_rs, testing_signal_rs, 0, tolerance=10,
+                     packet_size=int(0.002 * fs_rs),
+                     refractory=int(2 * fs_rs),
+                     start=2 * fs_rs + int(0.5 * fs_rs))
+triggers_rs = result_rs.triggers
 
 # %%
 polar_hist_fig_rs = epn_rs.polar_histogram_from_triggers(

@@ -3,7 +3,6 @@ import pytest
 import numpy as np
 import scipy.signal as signal
 
-from EEGPhasePy.utils import check
 
 
 def test_phastimate_construct():
@@ -16,12 +15,12 @@ def test_phastimate_construct():
     ]
 
     phastimate_output = [
-        [TypeError, 'Value must be an int type'],
+        [TypeError, 'must be an int'],
         False
     ]
 
     for i, paramset in enumerate(phastimate_paramset):
-        if check._is_array(phastimate_output[i]):
+        if isinstance(phastimate_output[i], list):
             with pytest.raises(phastimate_output[i][0], match=r"" + phastimate_output[i][1] + ""):
                 phastimate = PHASTIMATE(*paramset)
         else:
@@ -59,10 +58,10 @@ def test_phastimate_predict():
     ]
 
     phastimate_output = [
-        [TypeError, "Value must be an array type"],
-        [TypeError, "Value must be one of: int or float"],
-        [ValueError, "The provided array has the wrong dimension. Arrays can have the following dimensions: 1D"],
-        [TypeError, "Value must be one of: int or float"],
+        [ValueError, "must be a 1D array, got a scalar"],
+        [TypeError, "must be a real number"],
+        [ValueError, "must be a 1D array"],
+        [TypeError, "must be a real number"],
         np.False_,
         np.True_,
         np.True_,
@@ -70,12 +69,12 @@ def test_phastimate_predict():
     ]
 
     for i, param_set in enumerate(phastimate_predict_paramset):
-        if check._is_array(phastimate_output[i]) and (phastimate_output[i][0] == ValueError or phastimate_output[i][0] == TypeError):
+        if isinstance(phastimate_output[i], list) and (phastimate_output[i][0] == ValueError or phastimate_output[i][0] == TypeError):
             with pytest.raises(phastimate_output[i][0], match=r"" + phastimate_output[i][1] + ""):
                 phase_match = phastimate.predict(*param_set)
         else:
             phase_match = phastimate.predict(*param_set)
-            assert phase_match == phastimate_output[i]
+            assert phase_match.is_at_target == phastimate_output[i]
 
 
 def test_phastimate_ar_fit_is_stable():
@@ -122,7 +121,8 @@ def test_phastimate_predict_wraps_around(monkeypatch, phase, target_phase, expec
     monkeypatch.setattr(signal, "hilbert",
                         lambda x: np.full(len(x), np.exp(1j * np.deg2rad(phase))))
 
-    assert phastimate.predict(np.ones(250), target_phase, 5) == expected
+    assert phastimate.predict(np.ones(250), target_phase, 5).is_at_target \
+        is expected
 
 
 def test_phastimate_estimate_phase():
@@ -140,9 +140,9 @@ def test_phastimate_estimate_phase():
     rng = np.random.default_rng(123)
     noisy_alpha = clean_signal + rng.normal(0, 0.1, size=len(time_data))
 
-    with pytest.raises(TypeError, match=r"Value must be an array type"):
+    with pytest.raises(ValueError, match=r"must be a 1D array, got a scalar"):
         phastimate.estimate_phase(100)
-    with pytest.raises(ValueError, match=r"wrong dimension"):
+    with pytest.raises(ValueError, match=r"must be a 1D array"):
         phastimate.estimate_phase([noisy_alpha])
 
     for end in [750, 780, 800]:
@@ -155,8 +155,10 @@ def test_phastimate_estimate_phase():
         assert abs((phase - ground_truth_phase[end] + 180) % 360 - 180) < 15
 
         prediction = phastimate.predict(window, phase, 0.5)
-        assert type(prediction) is bool
-        assert prediction
+        assert type(prediction.is_at_target) is bool
+        assert prediction.is_at_target
+        assert prediction.phase == phase
+        assert prediction.samples_until_target is None
 
 
 def _optimizer_fixture(seconds=6, fs=500):
@@ -178,7 +180,7 @@ def test_phastimate_rejects_ar_order_too_large_for_window():
     # 500 ms at 500 Hz = 250 samples, minus 2 x 20 edge samples = 210
     with pytest.raises(ValueError, match="ar_order \\(210\\) must be smaller"):
         PHASTIMATE(rt_filter, gt_filter, 500, ar_order=210)
-    with pytest.raises(ValueError, match="ar_order must be >= 1"):
+    with pytest.raises(ValueError, match="ar_order must be at least 1"):
         PHASTIMATE(rt_filter, gt_filter, 500, ar_order=0)
 
     phastimate = PHASTIMATE(rt_filter, gt_filter, 500, ar_order=209)
@@ -217,7 +219,7 @@ def test_phastimate_fit_ar_matches_biased_yule_walker():
 @pytest.mark.parametrize("kwargs, message", [
     (dict(method="Bayesian"), "method must be one of"),
     (dict(method="genetic", objective="accuracy"), "objective must be one of"),
-    (dict(validation_split=1.0), "validation_split must be in"),
+    (dict(validation_split=1.0), "validation_split must be less than 1"),
     (dict(ar_order_bounds=(1, 1000)), "must be smaller"),
     (dict(edge_bounds=(30, 10)), "low <= high"),
     (dict(method="genetic", sol_per_pop=4, num_parents_mating=5),
@@ -300,3 +302,31 @@ def test_phastimate_trigger_accuracy_objective():
     # too few triggers scores 0
     assert phastimate._score(windows, 40, 10, target_phase=180,
                              min_triggers=10_000, **settings) == 0.0
+
+
+def test_phastimate_fit_is_noop_without_method():
+    rt_filter = signal.firwin(80, [8, 12], pass_zero=False, fs=500)
+    gt_filter = signal.firwin(300, [8, 12], pass_zero=False, fs=500)
+    phastimate = PHASTIMATE(rt_filter, gt_filter, 500.0,
+                            ar_order=np.int64(20))
+    assert phastimate.ar_order == 20
+
+    before = phastimate.get_params()
+    assert phastimate.fit(np.zeros(1000)) is phastimate
+    assert phastimate.get_params() == before
+
+    with pytest.raises(TypeError, match='need a method'):
+        phastimate.fit(np.zeros(1000), n_iter=3)
+    with pytest.raises(TypeError, match='training_data must contain real'):
+        phastimate.fit('abc')
+
+
+def test_phastimate_fit_with_method_optimizes():
+    pytest.importorskip("bayes_opt")
+    phastimate, data = _optimizer_fixture()
+    phastimate.fit(data, method="bayesian", init_points=2, n_iter=0,
+                   random_state=0)
+    result = phastimate.optimization_result
+    assert phastimate.window_edge == result['window_edge']
+    assert phastimate.ar_order == result['ar_order']
+    assert f"ar_order={result['ar_order']}" in repr(phastimate)

@@ -39,7 +39,9 @@ You should account for this delay in your phase estimation algorithm by either d
 
 You want to minimize things that cause jitter: close background applications, use EEGPhasePy's :py:func:`~EEGPhasePy.utils.timing.precise_sleep`
 (see :doc:`precise_sleep`) rather than ``time.sleep``, which can introduce ~10 ms of jitter, and use lower latency methods for communicating with the
-stimulation hardware (e.g. for TMS, use a parallel port rather than a serial port).
+stimulation hardware (e.g. for TMS, use a parallel port rather than a serial port). Run the experiment on Linux or Windows if
+you can: on macOS a wait can occasionally end tens of milliseconds late, even with ``precise_sleep``
+(see :ref:`precise-sleep-platforms`).
 
 Measuring estimator latency
 ----------------------------

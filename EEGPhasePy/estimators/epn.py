@@ -1,16 +1,14 @@
 import numpy as np
 import numpy.typing as npt
 import scipy.ndimage as ndimage
-import scipy.signal as signal
 from typing import Optional, Union
 
-from .estimator import Estimator
+from .estimator import Estimator, PredictionResult
 from ..utils.check import (
-    _check_array_dimensions,
-    _check_filter_coefficients,
+    _check_bool,
+    _check_int,
     _check_real_array,
     _check_real_number,
-    _check_type,
 )
 
 
@@ -56,7 +54,8 @@ class EPN(Estimator):
         for an in-depth discussion on "true" phase. Accounts for FIR or
         IIR filters
     sampling_rate : int
-        Original sampling rate of data.
+        Original sampling rate of data. Integer-valued floats, such as
+        MNE's ``raw.info['sfreq']``, are accepted.
     window_len : 500 | int
         Window length in ms. This sets the number of samples the network
         takes as input, so it should match the window used in real-time
@@ -82,7 +81,7 @@ class EPN(Estimator):
                  window_edge: int = 40,
                  pool_len: int = 26,
                  hidden_size: int = 500,
-                 dropout: Union[float, int] = 0.9):
+                 dropout: Union[float, int] = 0.9) -> None:
         '''
         Construct a model for the EEG Phase Prediction Network (EPN)
         :cite:t:`Liu2025-epn`
@@ -105,7 +104,8 @@ class EPN(Estimator):
             for an in-depth discussion on "true" phase. Accounts for FIR or
             IIR filters
         sampling_rate : int
-            Original sampling rate of data.
+            Original sampling rate of data. Integer-valued floats, such as
+            MNE's ``raw.info['sfreq']``, are accepted.
         window_len : 500 | int
             Window length in ms. This sets the number of samples the network
             takes as input, so it should match the window used in real-time
@@ -125,12 +125,12 @@ class EPN(Estimator):
         super().__init__(real_time_filter, ground_truth_filter,
                          sampling_rate, window_len, window_edge)
 
-        _check_type(pool_len, ['int'])
-        _check_type(hidden_size, ['int'])
+        pool_len = _check_int(pool_len, 'pool_len', minimum=1)
+        hidden_size = _check_int(hidden_size, 'hidden_size', minimum=1)
         dropout = _check_real_number(dropout, 'dropout', non_negative=True)
 
-        n_samples = int((window_len / 1000) * sampling_rate)
-        pool_size = int((pool_len / 1000) * sampling_rate)
+        n_samples = self._ms_to_samples(self.window_len)
+        pool_size = self._ms_to_samples(pool_len)
 
         if pool_size < 1:
             raise ValueError(
@@ -141,8 +141,6 @@ class EPN(Estimator):
             raise ValueError(
                 "pool_len is too large for the given window_len. " +
                 "Please decrease pool_len or increase window_len")
-        if hidden_size < 1:
-            raise ValueError("hidden_size must be at least 1")
         if dropout >= 1:
             raise ValueError("dropout must be less than 1")
 
@@ -251,7 +249,7 @@ class EPN(Estimator):
             validation_fraction: Union[float, int] = 0,
             patience: Optional[int] = None,
             random_state: Optional[int] = None,
-            verbose: bool = False):
+            verbose: bool = False) -> 'EPN':
         '''
         Train the network on resting-state EEG and update self with the
         trained weights. Calling `fit` again retrains the network from
@@ -325,34 +323,27 @@ class EPN(Estimator):
         -------
         self
         '''
-        _check_type(training_data, ['array'])
-        _check_type(epochs, ['int'])
-        _check_type(batch_size, ['int'])
-        _check_type(window_step, ['int'])
-        _check_type(verbose, ['bool'])
+        epochs = _check_int(epochs, 'epochs', minimum=1)
+        batch_size = _check_int(batch_size, 'batch_size', minimum=1)
+        window_step = _check_int(window_step, 'window_step', minimum=1)
+        verbose = _check_bool(verbose, 'verbose')
         if random_state is not None:
-            _check_type(random_state, ['int'])
+            random_state = _check_int(random_state, 'random_state',
+                                      minimum=0)
         if patience is not None:
-            _check_type(patience, ['int'])
-        learning_rate = _check_real_number(learning_rate, 'learning_rate')
+            patience = _check_int(patience, 'patience', minimum=1)
+        learning_rate = _check_real_number(learning_rate, 'learning_rate',
+                                           positive=True)
         validation_fraction = _check_real_number(
             validation_fraction, 'validation_fraction', non_negative=True)
 
         training_data = _check_real_array(
-            training_data, 'training_data', contents='samples')
-        _check_array_dimensions(training_data, [(1,)])
+            training_data, 'training_data', contents='samples',
+            ndim=(1,)).astype(float, copy=False)
 
-        if epochs < 1:
-            raise ValueError("epochs must be at least 1")
-        if batch_size < 1:
-            raise ValueError("batch_size must be at least 1")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
         if validation_fraction >= 1:
             raise ValueError("validation_fraction must be less than 1")
         if patience is not None:
-            if patience < 1:
-                raise ValueError("patience must be at least 1")
             if validation_fraction == 0:
                 raise ValueError(
                     "patience requires validation_fraction to be greater "
@@ -366,10 +357,7 @@ class EPN(Estimator):
                 "window_step is too small for the given sampling rate. " +
                 "Please increase window_step")
 
-        _, numerator_length, denominator_length = \
-            _check_filter_coefficients(
-                self.ground_truth_filter, 'ground_truth_filter')
-        margin = max(numerator_length, denominator_length)
+        margin = self._ground_truth_margin()
 
         # need at least one window plus a filter length on either side of
         # its target, and filtfilt pads by 3 filter lengths
@@ -406,9 +394,8 @@ class EPN(Estimator):
 
         # ground truth is hard to define for phase estimation, see Zrenner
         # et al., 2020 for a more detailed discussion
-        filtered_data = self._filter_data(
-            self.ground_truth_filter, training_data)
-        ground_truth_phase = np.angle(signal.hilbert(filtered_data))
+        ground_truth_phase = np.angle(
+            self._ground_truth_analytic_signal(training_data))
 
         # scale by the training windows only, so held-out data cannot leak in
         scale_end = target_samples[-1] if len(validation_samples) > 0 \
@@ -556,9 +543,7 @@ class EPN(Estimator):
                 "EPN has not been fit. Call `fit` with resting-state data " +
                 "before estimating phase")
 
-        _check_type(data, ['array'])
-        window = _check_real_array(data, 'data', contents='samples')
-        _check_array_dimensions(window, [(1,)])
+        window = self._check_window(data)
 
         if len(window) < self._n_samples:
             raise ValueError(
@@ -573,7 +558,7 @@ class EPN(Estimator):
     def predict(self,
                 data: npt.ArrayLike,
                 target_phase: Union[float, int],
-                tolerance: Union[float, int] = 5) -> bool:
+                tolerance: Union[float, int] = 5) -> PredictionResult:
         '''
         Predict whether the phase at the current time matches the target phase
 
@@ -587,21 +572,17 @@ class EPN(Estimator):
         tolerance : float | int
             The tolerance between the current phase and target phase. The
             current phase has to be within `tolerance` degrees of the target
-            phase for this method to return `True`
+            phase for ``is_at_target`` to be True
 
         Returns
         --------
-        current_phase_matches_target : bool
-            Whether the current phase matches the target phase within the
-            given tolerance
+        prediction : PredictionResult
+            The estimated ``phase`` and whether it ``is_at_target``. Truthy
+            when it is. ``samples_until_target`` is None, since EPN only
+            estimates the current phase
         '''
-        target_phase = _check_real_number(target_phase, 'target_phase')
-        tolerance = _check_real_number(
-            tolerance, 'tolerance', non_negative=True)
+        target_phase, tolerance = self._check_prediction_args(
+            target_phase, tolerance)
 
-        phase = self.estimate_phase(data)
-
-        # smallest angle between the two phases, handling the wrap at 360
-        difference = abs((phase - target_phase + 180) % 360 - 180)
-
-        return bool(difference <= tolerance)
+        return self._prediction(self.estimate_phase(data), target_phase,
+                                tolerance)

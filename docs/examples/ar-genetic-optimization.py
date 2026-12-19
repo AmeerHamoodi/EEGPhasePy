@@ -16,12 +16,11 @@ Genetic optimization of PHASTIMATE parameters
 
 # %%
 from EEGPhasePy.estimators import PHASTIMATE
+from EEGPhasePy.simulation import simulate
 import logging
-import sys
 import numpy as np
 import scipy.signal as signal
 
-sys.path.append("../../..")
 
 # optimize_parameters reports progress through Python's logging module
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -111,24 +110,16 @@ print(result)
 # Finally, we use the optimized estimator in a pseudo-real-time simulation on separate testing data.
 
 # %%
-window_i = 2*fs
-window_len = int(0.5*fs)
-window_step = int(0.06*fs)  # using a step of 60 ms
-isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
-isi_jitter = int(0.1*fs)  # random 0-100 ms ISI jitter, as in real experiments
-
-triggers = []
-
-while window_i + window_len < len(testing_signal):
-    window = testing_signal[window_i:window_i + window_len]
-
-    if phastimate.predict(window, 0, 15):
-        triggers.append(window_i + window_len)
-        # refractory period: the next window ends one ISI after the trigger
-        window_i += isi + rng.integers(0, isi_jitter)
-        continue
-
-    window_i += window_step
+# a new window every 60 ms, a 2 s minimum inter-stimulus interval with a
+# random 0-100 ms jitter, as in real experiments, and the first window ending
+# 2.5 s into the recording
+result = simulate(phastimate, testing_signal, 0, tolerance=15,
+                  packet_size=int(0.06*fs),
+                  refractory=int(2*fs),
+                  refractory_jitter=int(0.1*fs),
+                  start=2*fs + int(0.5*fs),
+                  random_state=rng)
+triggers = result.triggers
 
 print("Accuracy on the testing signal:",
       phastimate.phase_accuracy_from_triggers(testing_signal, triggers, 0))

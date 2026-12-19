@@ -3,12 +3,12 @@ import numpy.typing as npt
 import scipy.signal as signal
 import scipy.stats as stats
 from typing import Union
-from .estimator import Estimator
+from .estimator import Estimator, PredictionResult
 
 from ..utils.check import (
-    _check_array_dimensions,
+    _check_int,
+    _check_real_array,
     _check_real_number,
-    _check_type,
 )
 
 
@@ -31,11 +31,12 @@ class ETP(Estimator):
         Accounts for FIR or IIR filters
     ground_truth_filter
         Filter parameters for identifying "true" phase. Used
-        to fit ETP. See :cite:t:Zrenner2020-zb for an
+        to fit ETP. See :cite:t:`Zrenner2020-zb` for an
         in-depth discussion on "true" phase. Accounts for FIR
         or IIR filters
     sampling_rate : int
-        Original sampling rate of data.
+        Original sampling rate of data. Integer-valued floats, such as
+        MNE's ``raw.info['sfreq']``, are accepted.
     window_len : 500 | int
         Window length in ms. Optional parameter to specify window length
         to train ETP with. This should match whatever is used in real-time
@@ -45,11 +46,11 @@ class ETP(Estimator):
     '''
 
     def __init__(self,
-                 real_time_filter: np.ndarray,
-                 ground_truth_filter: np.ndarray,
+                 real_time_filter: npt.ArrayLike,
+                 ground_truth_filter: npt.ArrayLike,
                  sampling_rate: int,
                  window_len: int = 500,
-                 window_edge: int = 40):
+                 window_edge: int = 40) -> None:
         '''
         Construct a model for the educated-temporal-prediction (ETP) model of
         phase estimation :cite:t:`Shirinpour2020-ef`
@@ -61,11 +62,12 @@ class ETP(Estimator):
             Accounts for FIR or IIR filters
         ground_truth_filter
             Filter parameters for identifying "true" phase. Used
-            to fit ETP. See :cite:t:Zrenner2020-zb for an
+            to fit ETP. See :cite:t:`Zrenner2020-zb` for an
             in-depth discussion on "true" phase. Accounts for FIR
             or IIR filters
         sampling_rate : int
-            Original sampling rate of data.
+            Original sampling rate of data. Integer-valued floats, such as
+            MNE's ``raw.info['sfreq']``, are accepted.
         window_len : 500 | int
             Window length in ms. Optional parameter to specify window length
             to train ETP with. This should match whatever is used in real-time
@@ -81,7 +83,8 @@ class ETP(Estimator):
         self.period = None
 
     def fit(self, training_data: npt.ArrayLike, min_ipi: int,
-            ipi_duration: Union[int, float] = 90, n_windows: int = 255):
+            ipi_duration: Union[int, float] = 90,
+            n_windows: int = 255) -> 'ETP':
         '''
         Estimates ideal tadj for training data and updates self object with
         new tadj.
@@ -114,18 +117,16 @@ class ETP(Estimator):
         -------
         self
         '''
-        _check_type(training_data, ["array"])
-        _check_type(min_ipi, ["int"])
-        _check_type(n_windows, ["int"])
-        # ensure training data is 1D
-        _check_array_dimensions(training_data, [(1,)])
+        training_data = _check_real_array(
+            training_data, 'training_data', contents='samples',
+            ndim=(1,)).astype(float, copy=False)
+        min_ipi = _check_int(min_ipi, 'min_ipi', minimum=1)
+        n_windows = _check_int(n_windows, 'n_windows', minimum=1)
 
         ipi_duration = _check_real_number(ipi_duration, 'ipi_duration',
                                           non_negative=True)
         if ipi_duration == 0:
             raise ValueError('ipi_duration must be positive')
-        if n_windows < 1:
-            raise ValueError('n_windows must be at least 1')
 
         fs = self.sampling_rate
         ipi_samples = int(ipi_duration * fs)
@@ -143,12 +144,11 @@ class ETP(Estimator):
                 f"got {len(training_data)} ({len(training_data) / fs:.1f} s). "
                 "Pass more data or lower ipi_duration / n_windows")
 
-        filtered_data = self._filter_data(
-            self.ground_truth_filter, training_data)
         # ground truth is hard to define for phase estimation, see Zrenner
         # et al., 2020 for a more detailed discussion
-        ground_truth_phase = np.angle(
-            signal.hilbert(filtered_data), deg=True) % 360
+        analytic_signal = self._ground_truth_analytic_signal(training_data)
+        filtered_data = analytic_signal.real
+        ground_truth_phase = np.angle(analytic_signal, deg=True) % 360
 
         peaks = signal.find_peaks(filtered_data[:ipi_samples])[0]
         inter_peak_interval = np.diff(peaks)
@@ -212,8 +212,60 @@ class ETP(Estimator):
 
         return self
 
+    def _check_fitted(self) -> None:
+        if self.tadj is None:
+            raise RuntimeError(
+                "ETP has not been fit. Call `fit` with resting-state data " +
+                "before predicting")
+
+    def _samples_since_last_peak(self, data: npt.ArrayLike) -> int:
+        '''
+        Number of samples from the last peak of the filtered window to the
+        current time (the sample after the window)
+        '''
+        window = self._check_window(data)
+        window_edge = self._ms_to_samples(self.window_edge)
+
+        filtered_window = self._filter_data(self.real_time_filter, window)
+        peaks = signal.find_peaks(filtered_window[:-window_edge])[0]
+
+        if len(peaks) == 0:
+            raise RuntimeError(
+                "No peaks could be found in the window passed into the "
+                "`predict` method")
+
+        return len(filtered_window) - int(peaks[-1])
+
+    def estimate_phase(self, data: npt.ArrayLike) -> float:
+        '''
+        Estimate the phase at the current time from the fitted period and
+        tadj.
+
+        ETP predicts the next peak ``tadj`` samples after the last peak in
+        the window, and assumes the phase advances linearly by 360 degrees
+        per ``period`` samples. The current phase follows from where the
+        current time falls in that cycle
+
+        Parameters
+        ----------
+        data : array_like (n_samples)
+            Window of EEG data from target channel to estimate from
+
+        Returns
+        -------
+        phase : float
+            Estimated phase in degrees (0 to 360) at the sample immediately
+            after the window. 0 is a peak and 180 is a trough
+        '''
+        self._check_fitted()
+        samples_since_peak = self._samples_since_last_peak(data)
+        return float(360 * (samples_since_peak - self.tadj) / self.period
+                     % 360)
+
     def predict(self, data: npt.ArrayLike, target_phase: Union[int, float],
-                min_samples_to_wait: int = 0) -> np.int64:
+                tolerance: Union[int, float] = 5,
+                *,
+                min_samples_to_wait: int = 0) -> PredictionResult:
         '''
         Predicts the next sample target phase occurs at
 
@@ -224,6 +276,10 @@ class ETP(Estimator):
         target_phase : int | float
             Target phase to predict in degrees. 0 is a peak and 180 is a
             trough. Any value is accepted and wrapped to [0, 360)
+        tolerance : int | float
+            Tolerance in degrees for ``is_at_target``: whether the current
+            phase (see :py:meth:`estimate_phase`) is already within
+            ``tolerance`` of the target
         min_samples_to_wait : int
             The earliest acceptable trigger, in samples after the window.
             Set this to your system's stimulation latency so the returned
@@ -231,43 +287,32 @@ class ETP(Estimator):
 
         Returns
         -------
-        samples_to_wait : int
-            Number of samples to wait for target phase to occur. Always at
-            least ``min_samples_to_wait``
+        prediction : PredictionResult
+            ``samples_until_target`` is the number of samples to wait for
+            the target phase to occur, always at least
+            ``min_samples_to_wait`` and less than ``min_samples_to_wait +
+            period``. ``phase`` and ``is_at_target`` describe the current
+            phase
         '''
-        if self.tadj is None:
-            raise RuntimeError(
-                "ETP has not been fit. Call `fit` with resting-state data " +
-                "before predicting")
+        self._check_fitted()
+        target_phase, tolerance = self._check_prediction_args(
+            target_phase, tolerance)
+        min_samples_to_wait = _check_int(
+            min_samples_to_wait, 'min_samples_to_wait', minimum=0)
 
-        _check_type(data, ["array"])
-        _check_type(target_phase, ["float", "int"])
-        _check_type(min_samples_to_wait, ["int"])
-
-        _check_array_dimensions(data, [(1,)])
-
-        if min_samples_to_wait < 0:
-            raise ValueError("min_samples_to_wait must be non-negative")
-
-        window_edge = int((self.window_edge / 1000) * self.sampling_rate)
-
-        filtered_window = self._filter_data(self.real_time_filter, data)
-        peaks = signal.find_peaks(filtered_window[:-window_edge])[0]
-
-        if len(peaks) == 0:
-            raise RuntimeError(
-                "No peaks could be found in the window passed into the "
-                "`predict` method")
+        samples_since_peak = self._samples_since_last_peak(data)
 
         # measure the target from the fitted next-peak time so the bias
         # correction in tadj applies to every target phase, not just 0
         trigger_offset = self.tadj + \
             round(self.period * (target_phase % 360) / 360)
-        samples_to_wait = trigger_offset - (len(filtered_window) - peaks[-1])
+        samples_to_wait = trigger_offset - samples_since_peak
 
         # step by whole periods to the next occurrence that is no sooner than
         # min_samples_to_wait, so the trigger is never in the past
         samples_to_wait = min_samples_to_wait + \
             (samples_to_wait - min_samples_to_wait) % self.period
 
-        return np.int64(samples_to_wait)
+        phase = 360 * (samples_since_peak - self.tadj) / self.period % 360
+        return self._prediction(phase, target_phase, tolerance,
+                                samples_until_target=int(samples_to_wait))

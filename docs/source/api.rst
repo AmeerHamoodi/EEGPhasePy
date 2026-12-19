@@ -7,21 +7,51 @@ Here you can find the API reference for EEGPhasePy.
 
 Estimators
 ----------------
+The methods shared by every estimator (phase statistics, plots and parameters) are documented once, on
+:class:`~EEGPhasePy.estimators.Estimator`. Each estimator below lists only what it adds or overrides.
+
 .. autoclass:: EEGPhasePy.estimators.Estimator
     :members:
-    :inherited-members:
 
 .. autoclass:: EEGPhasePy.estimators.ETP
     :members:
-    :inherited-members:
+    :show-inheritance:
 
 .. autoclass:: EEGPhasePy.estimators.PHASTIMATE
     :members:
-    :inherited-members:
+    :show-inheritance:
 
 .. autoclass:: EEGPhasePy.estimators.EPN
     :members:
-    :inherited-members:
+    :show-inheritance:
+
+.. autoclass:: EEGPhasePy.estimators.PredictionResult
+    :members:
+
+
+Simulation
+------------------
+.. automodule:: EEGPhasePy.simulation
+    :members:
+
+
+Circular statistics
+--------------------
+.. automodule:: EEGPhasePy.stats
+    :members:
+
+
+Spatial filters
+------------------
+.. automodule:: EEGPhasePy.spatial
+    :members:
+
+
+Ground truth
+------------------
+.. automodule:: EEGPhasePy.ground_truth
+    :members:
+    :special-members: __call__
 
 
 Visualization

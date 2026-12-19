@@ -6,11 +6,9 @@ Polar histograms
 
 # %%
 import EEGPhasePy.viz as viz
-import sys
 import numpy as np
 import scipy.signal as signal
 
-sys.path.append("../../..")
 
 
 # %%

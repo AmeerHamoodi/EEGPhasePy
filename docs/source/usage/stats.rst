@@ -18,7 +18,9 @@ wrapping around to the end of the recording.
 
 Mean and standard deviation 
 -----------------------------
-Mean and standard deviation (std) are computed using :py:mod:`scipy.stats` circular statistics. To compute the mean and standard deviation of phase 
+Mean and standard deviation (std) are computed using :py:mod:`scipy.stats` circular statistics. The circular standard deviation is
+:math:`\sqrt{-2 \ln R}`, where :math:`R` is the mean resultant vector length (``scipy.stats.circstd``). It approximates the linear standard
+deviation for concentrated phases and grows without bound as :math:`R` approaches 0. To compute the mean and standard deviation of phase 
 given a list of trigger samples, you can use the :py:meth:`EEGPhasePy.estimators.Estimator.mean_phase_from_triggers` and :py:meth:`EEGPhasePy.estimators.Estimator.std_phase_from_triggers`. You can specify radian or degree output
 when calling each method. See below:
 
@@ -28,6 +30,35 @@ when calling each method. See below:
    phase_standard_deviation = etp.std_phase_from_triggers(testing_signal, triggers, degree=True)
    phase_mean = etp.mean_phase_from_triggers(testing_signal, triggers, degree=True)
 
+
+Resultant vector length (PLV)
+------------------------------
+Much of the phase-targeting literature reports the mean resultant vector length :math:`R = |\frac{1}{n} \sum_k e^{i \theta_k}|`, also
+called the phase-locking value (PLV) or inter-trial phase coherence. It ranges from 0 (trigger phases spread evenly around the cycle) to 1
+(every trigger at the same phase):
+
+.. code-block:: Python
+
+   plv = etp.resultant_length_from_triggers(testing_signal, triggers)
+
+Significance tests and confidence intervals
+--------------------------------------------
+:mod:`EEGPhasePy.stats` provides the circular statistics reviewers usually expect, on phases in degrees:
+
+* :func:`~EEGPhasePy.stats.rayleigh_test` tests whether trigger phases are non-uniform (concentrated anywhere)
+* :func:`~EEGPhasePy.stats.v_test` tests whether they are concentrated around a known target phase. It is more powerful than the Rayleigh
+  test when, as in phase-targeted stimulation, the expected phase is known in advance
+* :func:`~EEGPhasePy.stats.bootstrap_mean_phase_ci` gives a bootstrap percentile confidence interval for the mean phase. The interval runs
+  counter-clockwise from ``low`` to ``high``, so it contains 0° when ``low > high``
+
+.. code-block:: Python
+
+   from EEGPhasePy import stats
+
+   phase = etp.get_phase_from_triggers(testing_signal, triggers)
+   print(stats.rayleigh_test(phase))           # RayleighResult(statistic, pvalue)
+   print(stats.v_test(phase, target_phase=0))  # VTestResult(statistic, pvalue)
+   print(stats.bootstrap_mean_phase_ci(phase, random_state=0))
 
 Accuracy 
 ---------
@@ -45,14 +76,17 @@ triggers were anti-phase, never that the run failed.
 
 Computing everything at once
 -----------------------------
-:py:meth:`~EEGPhasePy.estimators.Estimator.compute_phase_stats` returns the phase at each trigger along with the mean, standard deviation and
-accuracy, filtering the recording once:
+:py:meth:`~EEGPhasePy.estimators.Estimator.compute_phase_stats` returns the phase at each trigger along with the mean, standard deviation,
+resultant vector length, Rayleigh test, V-test (with a target phase), accuracy and, with ``n_bootstrap``, a confidence interval for the mean,
+filtering the recording once:
 
 .. code-block:: Python
    :caption: Computing all phase statistics in one call
 
-   phase_stats = etp.compute_phase_stats(testing_signal, triggers, target_phase=0)
-   print(phase_stats['mean'], phase_stats['std'], phase_stats['accuracy'])
+   phase_stats = etp.compute_phase_stats(testing_signal, triggers, target_phase=0,
+                                         n_bootstrap=10000, random_state=0)
+   print(phase_stats['mean'], phase_stats['std'], phase_stats['resultant_length'])
+   print(phase_stats['rayleigh'].pvalue, phase_stats['v_test'].pvalue, phase_stats['mean_ci'])
 
 The ground-truth filtered recording is also cached between calls, so calling the individual methods (and the plotting helpers) on the same
 recording only filters it once.

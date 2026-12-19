@@ -6,17 +6,14 @@ Alpha phase estimation using ETP
 # %% [markdown]
 # This tutorial willwalkthrough performing EEG phase estimation in the alpha band using ETP.
 # Two examples are provided: one using a simulated alpha signal and one using real resting state EEG from OpenNeuro dataset ds004504 (eyes-closed resting state, 500 Hz).
-# Installation of mne and openneuro are necessary for this tutorial.
+# The resting-state recording is included with the examples, so no extra downloads are needed.
 
 # %%
 from EEGPhasePy.estimators import ETP
-import sys
+from EEGPhasePy.simulation import simulate
 import numpy as np
 import scipy.signal as signal
-import mne
-import openneuro
 
-sys.path.append("../../..")
 
 
 # %% [markdown]
@@ -59,34 +56,13 @@ etp.fit(training_signal, min_ipi=int(fs * 1/12))
 
 
 def run_etp_sim(target_phase, accuracy_target, tmin=0.1, tmax=0.1):
-    window_i = 2*fs
-    window_len = int(0.5*fs)
-    window_step = int(0.06*fs)  # using a step of 60 ms
-    isi = int(2*fs)  # minimum inter-stimulus interval of 2 s
-
-    triggers = []
-    next_allowed = 0  # earliest sample a new window may be used from
-
-    while window_i + window_len < len(testing_signal):
-        window_end = window_i + window_len
-
-        # refractory period: ignore windows until the ISI has elapsed
-        if window_end < next_allowed:
-            window_i += window_step
-            continue
-
-        window = testing_signal[window_i:window_end]
-
-        # predict returns samples to wait after the window end
-        samples_to_wait = etp.predict(window, target_phase)
-        trigger_sample = window_end + samples_to_wait
-
-        # a real-time system can only stimulate at or after the end of the
-        # window it predicted from, never in the past
-        if window_end <= trigger_sample < len(testing_signal):
-            triggers.append(trigger_sample)
-            next_allowed = trigger_sample + isi
-        window_i += window_step
+    # replay the testing signal in 60 ms packets, with a 2 s minimum
+    # inter-stimulus interval, starting 2 s into the recording
+    result = simulate(etp, testing_signal, target_phase,
+                      packet_size=int(0.06 * fs),
+                      refractory=int(2 * fs),
+                      start=2 * fs + int(0.5 * fs))
+    triggers = result.triggers
 
     polar_hist_fig = etp.polar_histogram_from_triggers(
         testing_signal, triggers)
@@ -111,19 +87,18 @@ def run_etp_sim(target_phase, accuracy_target, tmin=0.1, tmax=0.1):
 # Fitting the ETP model essentially calculates the optimal `Tadj` (inter-peak-interval), so we can proceed with
 # pseudo-real-time simulations on the testing data. All estimators in EEGPhasePy
 # contain a `predict` method that takes the unfiltered sliding window data as an
-# argument. With ETP, `predict` returns the **number of samples to wait after the
-# end of the window** before delivering the stimulus. In a real-time system, once
-# the current data window has been received, the system waits the returned number
-# of samples and then fires the stimulus. In simulation, the absolute trigger index
-# is ``window_start + window_len + samples_to_wait``. Only triggers at or after
-# the end of the window are kept, since a real-time system cannot stimulate in
-# the past.
+# argument and returns a `PredictionResult`. With ETP, its
+# `samples_until_target` is the **number of samples to wait after the end of
+# the window** before delivering the stimulus. In a real-time system, once the
+# current data window has been received, the system waits that number of
+# samples and then fires the stimulus.
 #
-# Real experiments space stimuli seconds apart, so the simulation also enforces a
-# 2 s inter-stimulus interval: after a trigger, windows are ignored until 2 s have
-# passed. Without it, the 60 ms window step would trigger on the same alpha cycle
-# several times and inflate the trigger count. We target alpha peaks first
-# (``target_phase = 0``).
+# `EEGPhasePy.simulation.simulate` replays a recording through an estimator as
+# if it arrived in real time: in packets, using only data received so far, with
+# an optional latency and a refractory period. Real experiments space stimuli
+# seconds apart, so we enforce a 2 s inter-stimulus interval. Without it, the
+# 60 ms packets would trigger on the same alpha cycle several times and inflate
+# the trigger count. We target alpha peaks first (``target_phase = 0``).
 
 # %%
 polar_hist_fig, waveform_fig = run_etp_sim(target_phase=0, accuracy_target=0)
@@ -158,34 +133,26 @@ polar_hist_fig, waveform_fig = run_etp_sim(
 # ``ds004504`` — *"A dataset of EEG recordings from: Alzheimer's disease,
 # Frontotemporal dementia and Healthy subjects"*. We will use the eyes-closed resting state recording from subject 1 (sub-001).
 #
-# The recording is ~10 minutes long at 500 Hz.
+# The recording is ~10 minutes long at 500 Hz. To keep the documentation build
+# independent of OpenNeuro, the O1 channel is included with EEGPhasePy's
+# examples (``ds004504_sub-001_O1.npz``; the dataset is CC0). To use the full
+# recording, download it with ``openneuro-py`` and load the EEGLAB ``.set``
+# file with MNE:
 #
-# We download only subject 1's files using ``openneuro-py``, then load the
-# EEGLAB ``.set`` file with MNE.
+# .. code-block:: python
+#
+#    openneuro.download(dataset='ds004504', tag='1.0.8', target_dir='ds004504',
+#                       include=['sub-001'])
+#    raw = mne.io.read_raw_eeglab(
+#        'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set', preload=True)
+#    rs_signal = raw.get_data(picks=['O1'])[0]
 
 # %%
-openneuro.download(
-    dataset='ds004504',
-    tag='1.0.8',
-    target_dir='ds004504',
-    include=['sub-001']
-)
-
-# %% [markdown]
-# After downloading the dataset, we will load a file in via mne's EEGLab reader
-
-# %%
-raw_rs = mne.io.read_raw_eeglab(
-    'ds004504/sub-001/eeg/sub-001_task-eyesclosed_eeg.set',
-    preload=True,
-    verbose=False
-)
-
-fs_rs = int(raw_rs.info['sfreq'])  # 500 Hz
+recording = np.load('ds004504_sub-001_O1.npz')
+fs_rs = int(recording['sfreq'])  # 500 Hz
 
 # We will perform estimation from O1 since it tends to have prominent alpha activity
-raw_rs.pick_channels(['O1'])
-rs_signal = raw_rs.get_data()[0]
+rs_signal = recording['data'].astype(float)
 
 # %% [markdown]
 # Define alpha bandpass filters for 500 Hz. The 128 order real-time filter balances between extracted signal quality and
@@ -215,37 +182,13 @@ etp_rs.fit(training_signal_rs, min_ipi=int(fs_rs * 1/12))
 # targeting alpha peaks (phase = 0).
 
 # %%
-window_i_rs = 2 * fs_rs
-window_len_rs = int(2 * fs_rs)   # 1000 samples at 500 Hz
-window_step_rs = int(0.06 * fs_rs)  # ~60 ms step
-isi_rs = int(2 * fs_rs)  # minimum inter-stimulus interval of 2 s
-
-triggers_rs = []
-next_allowed_rs = 0
-
-while window_i_rs + window_len_rs < len(testing_signal_rs):
-    window_end_rs = window_i_rs + window_len_rs
-
-    # refractory period: ignore windows until the ISI has elapsed
-    if window_end_rs < next_allowed_rs:
-        window_i_rs += window_step_rs
-        continue
-
-    window = testing_signal_rs[window_i_rs:window_end_rs]
-
-    try:
-        # predict returns samples to wait after the window end;
-        # adjust the second argument to change the desired phase
-        samples_to_wait = etp_rs.predict(window, 0)
-        trigger_sample = window_end_rs + samples_to_wait
-        # only keep triggers that are not in the past
-        if window_end_rs <= trigger_sample < len(testing_signal_rs):
-            triggers_rs.append(trigger_sample)
-            next_allowed_rs = trigger_sample + isi_rs
-    except RuntimeError:
-        pass  # no peaks found in window, skip
-
-    window_i_rs += window_step_rs
+# 60 ms packets, a 2 s inter-stimulus interval, and the first prediction 2 s
+# into the recording. Change the third argument to target another phase
+result_rs = simulate(etp_rs, testing_signal_rs, 0,
+                     packet_size=int(0.06 * fs_rs),
+                     refractory=int(2 * fs_rs),
+                     start=2 * fs_rs + int(2 * fs_rs))
+triggers_rs = result_rs.triggers
 
 # %%
 polar_hist_fig_rs = etp_rs.polar_histogram_from_triggers(

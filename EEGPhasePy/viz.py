@@ -10,20 +10,23 @@ backend.
 '''
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 import numpy as np
 import numpy.typing as npt
 
 from .utils.check import (
-    _check_array_dimensions,
+    _check_bool,
     _check_real_array,
-    _check_type,
+    _check_real_number,
 )
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
+
+#: Any color matplotlib accepts: a name, hex string or RGB(A) tuple
+ColorType = Any
 
 
 _UNIT_SCALES = {
@@ -34,7 +37,8 @@ _UNIT_SCALES = {
 }
 
 
-def _get_figure_and_axes(ax, **subplot_kw):
+def _get_figure_and_axes(ax: Optional[Axes],
+                         **subplot_kw) -> Tuple[Figure, Axes]:
     '''
     Return ``(fig, ax)``. If ``ax`` is None, a new pyplot figure is created
     (the caller owns it and should ``plt.close`` it when done); otherwise the
@@ -82,11 +86,9 @@ def plot_topomap(topomap_data: npt.ArrayLike,
     from scipy.interpolate import RBFInterpolator
 
     topomap_data = _check_real_array(
-        topomap_data, 'topomap_data', contents='voltage values')
+        topomap_data, 'topomap_data', contents='voltage values', ndim=(2,))
     positions = _check_real_array(positions, 'positions',
-                                  contents='coordinates')
-    _check_array_dimensions(topomap_data, [(1, 1)])
-    _check_array_dimensions(positions, [(1, 1)])
+                                  contents='coordinates', ndim=(2,))
 
     if topomap_data.shape[0] == 0:
         raise ValueError('topomap_data must contain at least one trigger')
@@ -171,11 +173,11 @@ def plot_topomap(topomap_data: npt.ArrayLike,
 
 
 def plot_polar_histogram(phase_data: npt.ArrayLike,
-                         bin_width=22.5,
-                         color=(3/255, 148/255, 252/255),
-                         edge_color=(0/255, 98/255, 255/255),
-                         density=False,
-                         show_mean_vector=True,
+                         bin_width: float = 22.5,
+                         color: ColorType = (3/255, 148/255, 252/255),
+                         edge_color: ColorType = (0/255, 98/255, 255/255),
+                         density: bool = False,
+                         show_mean_vector: bool = True,
                          target_phase: Optional[float] = None,
                          ax: Optional[Axes] = None) -> Figure:
     '''
@@ -214,19 +216,14 @@ def plot_polar_histogram(phase_data: npt.ArrayLike,
     figure : matplotlib.figure.Figure
         The figure containing the polar histogram
     '''
-    _check_type(phase_data, ['array'])
-    _check_type(bin_width, ['int', 'float'])
-    _check_type(density, ['bool'])
-    _check_type(show_mean_vector, ['bool'])
+    bin_width = _check_real_number(bin_width, 'bin_width', positive=True)
+    density = _check_bool(density, 'density')
+    show_mean_vector = _check_bool(show_mean_vector, 'show_mean_vector')
     if target_phase is not None:
-        _check_type(target_phase, ['int', 'float'])
+        target_phase = _check_real_number(target_phase, 'target_phase')
 
-    _check_array_dimensions(phase_data, [(1,)])
     phase_data = _check_real_array(phase_data, 'phase_data',
-                                   contents='phases')
-
-    if not np.isfinite(bin_width) or bin_width <= 0:
-        raise ValueError('bin_width must be a positive, finite number')
+                                   contents='phases', ndim=(1,))
     n_bins = 360 / bin_width
     if not np.isclose(n_bins, round(n_bins)):
         raise ValueError(
@@ -269,13 +266,13 @@ def plot_polar_histogram(phase_data: npt.ArrayLike,
 def plot_waveform_average(waveforms: npt.ArrayLike,
                           fs: int,
                           t_trigger: int,
-                          show_std=True,
-                          color=(0/255, 98/255, 255/255),
-                          std_color=None,
+                          show_std: bool = True,
+                          color: ColorType = (0/255, 98/255, 255/255),
+                          std_color: Optional[ColorType] = None,
                           units: Optional[str] = None,
-                          error='std',
-                          show_trigger=True,
-                          xlabel='Time (s)',
+                          error: str = 'std',
+                          show_trigger: bool = True,
+                          xlabel: Optional[str] = 'Time (s)',
                           ylabel: Optional[str] = None,
                           title: Optional[str] = None,
                           ax: Optional[Axes] = None) -> Figure:
@@ -321,13 +318,10 @@ def plot_waveform_average(waveforms: npt.ArrayLike,
     waveform_figure : matplotlib.figure.Figure
         The figure containing the waveform plot
     '''
-    _check_type(waveforms, ['array'])
-    _check_type(show_std, ['bool'])
-    _check_type(show_trigger, ['bool'])
-
-    _check_array_dimensions(waveforms, [(1, 1)])
+    show_std = _check_bool(show_std, 'show_std')
+    show_trigger = _check_bool(show_trigger, 'show_trigger')
     waveforms = _check_real_array(waveforms, 'waveforms',
-                                  contents='voltage samples')
+                                  contents='voltage samples', ndim=(2,))
 
     if units is None:
         scale, unit_label = 1.0, None
