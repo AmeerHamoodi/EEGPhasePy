@@ -1,7 +1,9 @@
 name: Documentation
 
 # Build the documentation the way Read the Docs does, with every gallery
-# example run and warnings treated as errors, so broken examples fail CI
+# example run, so broken examples fail CI. Warnings are not treated as
+# errors: intersphinx downloads other projects' inventories, and a network
+# timeout there would fail the build.
 
 on:
   push:
@@ -51,7 +53,7 @@ jobs:
       - name: Build documentation
         run: |
           mkdir -p "$MNE_DATA"
-          python -m sphinx -W --keep-going -b html docs/source docs/build/html
+          python -m sphinx -b html docs/source docs/build/html
 
       - name: Upload HTML
         if: always()

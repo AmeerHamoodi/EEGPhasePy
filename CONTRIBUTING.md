@@ -38,7 +38,7 @@ Tests that use real EEG (the `resting_state_eeg` fixture) download one recording
 
 ## Building the documentation
 
-CI builds the documentation with warnings treated as errors, running every gallery example. Do the same before opening a pull request:
+CI builds the documentation and runs every gallery example; a failing example fails the build. Before opening a pull request, build it locally with warnings treated as errors and fix any warnings your change adds. A warning that an intersphinx inventory could not be fetched is a network problem and can be ignored:
 
 ```bash
 python -m sphinx -W --keep-going -b html docs/source docs/build/html

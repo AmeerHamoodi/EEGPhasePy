@@ -163,7 +163,8 @@ A new estimator needs:
   (``docs/examples/ds004504_sub-001_O1.npz``), using :func:`~EEGPhasePy.simulation.simulate`
 * an entry in the *Features* list of ``README.md``
 
-Build the documentation with warnings as errors before opening the pull request; CI does the same:
+Build the documentation with warnings as errors before opening the pull request and fix any warnings your change adds
+(a warning that an intersphinx inventory could not be fetched is a network problem and can be ignored):
 
 .. code-block:: bash
 

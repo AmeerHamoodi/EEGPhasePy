@@ -4,7 +4,7 @@ message: >-
   the papers of the algorithms you use (see the README).
 type: software
 title: "EEGPhasePy: A toolbox for real-time EEG phase estimation"
-version: 0.0.8
+version: 0.0.9
 doi: 10.5281/zenodo.21854656
 date-released: 2026-08-03
 license: BSD-3-Clause
