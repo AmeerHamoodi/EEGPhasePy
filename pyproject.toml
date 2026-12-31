@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eegphasepy"
-version = "0.0.9"
+version = "0.1.0"
 authors = [
   { name="Ameer Hamoodi", email="hamoodia@mcmaster.ca" },
   { name="Christian Brodbeck", email="brodbecc@mcmaster.ca"},
@@ -16,7 +16,7 @@ description = "A toolkit for EEG phase estimation"
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
     "Programming Language :: Python :: 3",

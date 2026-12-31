@@ -13,7 +13,6 @@ authors:
     orcid: 0000-0001-8380-639X
     affiliation: 1
   - name: Ammar Ali
-    orcid: 0009-0004-7096-2763
     affiliation: 1
   - name: Mustaali Hussain
     orcid: 0009-0004-7096-2763
