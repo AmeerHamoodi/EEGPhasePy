@@ -52,8 +52,9 @@ class PHASTIMATE(Estimator):
     at the current time. It is best used in real-time environments where
     minimal delay in your system (particularly EEG -> computer) is guaranteed,
     because forward forecasting more than a couple of milliseconds beyond t = 0
-    typically results in inaccurate phase predictions. This implementation does
-    not support forward forecasting beyond t = 0
+    typically results in inaccurate phase predictions. When a delay cannot be
+    avoided, pass its length to :py:meth:`estimate_phase` as ``horizon``;
+    accuracy falls the further ahead the phase is forecast
 
     PHASTIMATE also comes with Bayesian and genetic optimization of
     ``window_edge`` and ``ar_order`` (see :py:meth:`optimize_parameters`).
@@ -239,10 +240,10 @@ class PHASTIMATE(Estimator):
         return forecast
 
     def _ar_extend(self, filtered: np.ndarray, edge: int,
-                   ar_order: int) -> np.ndarray:
+                   ar_order: int, horizon: int = 0) -> np.ndarray:
         '''
         Remove ``edge`` samples from both ends of each filtered window and
-        replace them with an AR forecast of ``2 * edge`` samples
+        replace them with an AR forecast of ``2 * edge + horizon`` samples
 
         Parameters
         ----------
@@ -252,28 +253,33 @@ class PHASTIMATE(Estimator):
             Edge in samples
         ar_order : int
             AR order
+        horizon : int
+            Number of extra samples to forecast
 
         Returns
         -------
-        extended : array (n_windows, n_samples)
+        extended : array (n_windows, n_samples + horizon)
             Trimmed windows followed by their forecasts
         '''
         trimmed = filtered[:, edge:-edge]
         ar_params = self._yule_walker(trimmed, ar_order)
-        extended = np.empty_like(filtered)
+        extended = np.empty(
+            (filtered.shape[0], filtered.shape[1] + horizon),
+            dtype=filtered.dtype)
         extended[:, :trimmed.shape[1]] = trimmed
         for i in range(len(trimmed)):
             extended[i, trimmed.shape[1]:] = self._ar_forecast(
-                trimmed[i], ar_params[i], 2 * edge)
+                trimmed[i], ar_params[i], 2 * edge + horizon)
         return extended
 
     def _estimate_phases(self, filtered: np.ndarray, edge: int,
-                         ar_order: int) -> np.ndarray:
+                         ar_order: int, horizon: int = 0) -> np.ndarray:
         '''
-        Phase in radians at the sample after each filtered window
+        Phase in radians ``horizon`` samples after the current time (the
+        sample after the window) of each filtered window
         '''
         analytic_signal = signal.hilbert(
-            self._ar_extend(filtered, edge, ar_order), axis=-1)
+            self._ar_extend(filtered, edge, ar_order, horizon), axis=-1)
         return np.angle(analytic_signal[:, -edge])
 
     # ------------------------------------------------------------------
@@ -693,23 +699,31 @@ class PHASTIMATE(Estimator):
             training_data, method, **optimize_kwargs)
         return self
 
-    def estimate_phase(self, data: npt.ArrayLike) -> float:
+    def estimate_phase(self, data: npt.ArrayLike,
+                       horizon: int = 0) -> float:
         '''
-        Estimate the phase at the current time
+        Estimate the phase at the current time, or ``horizon`` samples after
+        it
 
         Parameters
         -----------
         data : np.ndarray[float] | list[float]
             The (n_samples,) array containing the unfiltered EEG data in the
             current window
+        horizon : int
+            Number of samples between the current time (the sample
+            immediately after the window) and the sample to estimate the
+            phase at. Accuracy falls as ``horizon`` grows, so keep it as
+            short as possible
 
         Returns
         --------
         phase : float
-            Estimated phase in degrees (0 to 360) at the sample immediately
-            after the window. 0 is a peak and 180 is a trough
+            Estimated phase in degrees (0 to 360) ``horizon`` samples after
+            the current time. 0 is a peak and 180 is a trough
         '''
         window = self._check_window(data)
+        horizon = _check_int(horizon, 'horizon', minimum=0)
 
         edge = self._ms_to_samples(self.window_edge)
         self._check_ar_order(self.ar_order, len(window), edge)
@@ -717,8 +731,10 @@ class PHASTIMATE(Estimator):
         filtered_data = self._filter_data(self.real_time_filter, window)
         full_data = self._ar_extend(
             np.asarray(filtered_data, dtype=float)[np.newaxis], edge,
-            self.ar_order)[0]
+            self.ar_order, horizon)[0]
 
+        # the forecast always continues one edge past the estimated sample,
+        # which keeps the Hilbert transform's own edge effect away from it
         analytic_signal = signal.hilbert(full_data)
         return float(np.angle(analytic_signal[-edge], deg=True) % 360)
 

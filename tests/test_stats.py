@@ -103,3 +103,26 @@ def test_stats_reject_non_numeric_phases():
         stats.rayleigh_test('abc')
     with pytest.raises(ValueError, match='phase must be a 1D array'):
         stats.resultant_vector_length([[1, 2]])
+
+
+def test_angular_error_is_signed_and_wrapped():
+    np.testing.assert_allclose(
+        stats.angular_error([10, 350, 351, 90, 0], [350, 10, 0, 45, 180]),
+        [20, -20, -9, 45, -180])
+    np.testing.assert_allclose(
+        stats.angular_error([0.1], [2 * np.pi - 0.1], degree=False), [0.2])
+    # the modulo of a tiny negative number rounds up to the full circle
+    error = stats.angular_error([180 - 1e-14, 180.0], [0, 1e-20])
+    assert np.all((error >= -180) & (error < 180))
+
+
+def test_mean_angular_error():
+    assert stats.mean_angular_error([10, 350], [0, 0]) == pytest.approx(10)
+    assert stats.mean_angular_error([0], [180]) == pytest.approx(180)
+    assert stats.mean_angular_error([0.0], [np.pi], degree=False) == \
+        pytest.approx(np.pi)
+    assert np.isnan(stats.mean_angular_error([], []))
+    with pytest.raises(ValueError, match='same length'):
+        stats.mean_angular_error([1, 2], [1])
+    with pytest.raises(TypeError, match='reference must contain real'):
+        stats.angular_error([1], ['a'])

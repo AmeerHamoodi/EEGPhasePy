@@ -33,5 +33,15 @@ loop, keep a multichannel rolling buffer and apply the weights from :func:`~EEGP
    window = apply_spatial_filter(buffer, weights)  # buffer: (n_channels, n_samples)
    prediction = etp.predict(window, target_phase=0)
 
+For a channel without default neighbours, :func:`~EEGPhasePy.spatial.nearest_neighbors` finds the closest electrodes from their positions:
+
+.. code-block:: python
+
+   from EEGPhasePy.spatial import nearest_neighbors
+
+   positions = np.array([ch['loc'][:3] for ch in raw.info['chs']])
+   pz = raw.ch_names.index('Pz')
+   pz_hjorth = hjorth_laplacian(raw.get_data() * 1e6, pz, nearest_neighbors(positions, pz))
+
 Other montages, such as a common average reference or a beamformer, are a weight vector too: pass your own weights to
 :func:`~EEGPhasePy.spatial.apply_spatial_filter`.

@@ -141,6 +141,78 @@ def circular_mean(phase: npt.ArrayLike, degree: bool = True) -> float:
     return _from_radians(np.angle(np.mean(np.exp(1j * radians))), degree)
 
 
+def angular_error(phase: npt.ArrayLike, reference: npt.ArrayLike,
+                  degree: bool = True) -> np.ndarray:
+    '''
+    Signed angular error of each phase relative to its reference phase,
+    taking the shorter way around the circle
+
+    Parameters
+    ----------
+    phase : array_like (n_phases,)
+        Phases in degrees, or radians if ``degree`` is False
+    reference : array_like (n_phases,)
+        The true phase each value of ``phase`` is compared with, in the same
+        units
+    degree : bool
+        Whether ``phase`` and ``reference`` are in degrees, and whether to
+        return the errors in degrees
+
+    Returns
+    -------
+    error : array (n_phases,)
+        ``phase - reference`` wrapped to [-180, 180) degrees or
+        [:math:`-\\pi`, :math:`\\pi`) radians. Positive errors are ahead of
+        the reference
+    '''
+    degree = _check_bool(degree, 'degree')
+    phase = _check_real_array(phase, 'phase', contents='phases', ndim=(1,))
+    reference = _check_real_array(reference, 'reference', contents='phases',
+                                  ndim=(1,))
+    if len(phase) != len(reference):
+        raise ValueError(
+            f'phase and reference must have the same length, got '
+            f'{len(phase)} and {len(reference)}')
+
+    half_circle = 180.0 if degree else np.pi
+    difference = phase.astype(float) - reference.astype(float)
+    error = (difference + half_circle) % (2 * half_circle) - half_circle
+    # rounding in the modulo can land exactly on the excluded upper bound
+    error[error >= half_circle] = -half_circle
+    return error
+
+
+def mean_angular_error(phase: npt.ArrayLike, reference: npt.ArrayLike,
+                       degree: bool = True) -> float:
+    '''
+    Mean absolute :func:`angular_error` between phases and their references
+
+    ``1 - mean_angular_error / 180`` (in degrees) is the accuracy used
+    throughout the library, where 0.5 is chance.
+
+    Parameters
+    ----------
+    phase : array_like (n_phases,)
+        Phases in degrees, or radians if ``degree`` is False
+    reference : array_like (n_phases,)
+        The true phase each value of ``phase`` is compared with, in the same
+        units
+    degree : bool
+        Whether ``phase`` and ``reference`` are in degrees, and whether to
+        return the error in degrees
+
+    Returns
+    -------
+    error : float
+        The mean absolute error, from 0 to 180 degrees or 0 to
+        :math:`\\pi` radians. nan if there are no phases
+    '''
+    error = angular_error(phase, reference, degree)
+    if len(error) == 0:
+        return np.nan
+    return float(np.mean(np.abs(error)))
+
+
 def rayleigh_test(phase: npt.ArrayLike,
                   degree: bool = True) -> RayleighResult:
     '''

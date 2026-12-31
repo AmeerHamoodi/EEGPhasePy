@@ -7,6 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from . import (
     estimators,
     ground_truth,
+    offline,
     simulation,
     spatial,
     stats,
@@ -19,5 +20,5 @@ try:
 except PackageNotFoundError:  # running from a source checkout
     __version__ = '0+unknown'
 
-__all__ = ['estimators', 'ground_truth', 'simulation', 'spatial', 'stats',
-           'utils', 'viz', '__version__']
+__all__ = ['estimators', 'ground_truth', 'offline', 'simulation', 'spatial',
+           'stats', 'utils', 'viz', '__version__']

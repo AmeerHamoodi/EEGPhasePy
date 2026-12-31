@@ -43,10 +43,15 @@ optimize = [
   "pygad >= 3.5.0",
   "bayesian-optimization >= 3.1.0",
 ]
+# EEGPhasePy.offline
+mne = [
+  "mne",
+  "pandas",
+]
 test = [
   "pytest",
   "pytest-cov",
-  "mne",
+  "eegphasepy[mne]",
   "eegphasepy[optimize]",
 ]
 # exact versions used to build the published docs are pinned in
@@ -56,7 +61,7 @@ docs = [
   "sphinxcontrib-bibtex",
   "sphinx-rtd-theme",
   "sphinx-gallery",
-  "mne",
+  "eegphasepy[mne]",
   "eegphasepy[optimize]",
 ]
 

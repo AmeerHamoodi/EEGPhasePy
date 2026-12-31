@@ -14,7 +14,7 @@ from typing import Optional, Sequence, Union
 import numpy as np
 import numpy.typing as npt
 
-from .utils.check import _check_real_array
+from .utils.check import _check_int, _check_real_array
 
 #: Nearest-neighbour Hjorth montages commonly used for phase-triggered TMS
 #: of the motor cortex :cite:p:`Zrenner2018-hh`
@@ -43,6 +43,54 @@ def _channel_index(channel: Channel, n_channels: int,
             f'channel index {channel} is out of range for {n_channels} '
             'channels')
     return int(channel)
+
+
+def nearest_neighbors(positions: npt.ArrayLike, center: int,
+                      n_neighbors: int = 4) -> np.ndarray:
+    '''
+    Indices of the channels closest to ``center``.
+
+    Use it to build a Hjorth montage around a channel that has no entry in
+    :data:`HJORTH_NEIGHBORS`, by passing the result to
+    :func:`hjorth_weights` or :func:`hjorth_laplacian` as ``neighbors``.
+
+    Parameters
+    ----------
+    positions : array_like (n_channels, 2) | array_like (n_channels, 3)
+        Electrode positions, in any unit. Prefer 3D positions: 2D layouts
+        distort distances near the edge of the cap
+    center : int
+        Index of the centre channel
+    n_neighbors : int
+        Number of neighbours to return
+
+    Returns
+    -------
+    neighbors : array (n_neighbors,)
+        Channel indices, closest first. Channels at the same position as
+        ``center`` (some montages list one electrode under two names, such
+        as T3 and T7) are skipped
+    '''
+    positions = _check_real_array(positions, 'positions',
+                                  contents='coordinates',
+                                  ndim=(2,)).astype(float, copy=False)
+    if positions.shape[1] not in (2, 3):
+        raise ValueError(
+            'positions must have 2 or 3 columns, got '
+            f'{positions.shape[1]}')
+    center = _channel_index(_check_int(center, 'center'), len(positions),
+                            None)
+    n_neighbors = _check_int(n_neighbors, 'n_neighbors', minimum=1)
+
+    distances = np.linalg.norm(positions - positions[center], axis=1)
+    # "the same position" allows for rounding, whatever the unit
+    candidates = np.flatnonzero(distances > 1e-6 * distances.max())
+    if len(candidates) < n_neighbors:
+        raise ValueError(
+            f'only {len(candidates)} channels have a different position '
+            f'from the centre channel, but n_neighbors is {n_neighbors}')
+    order = np.argsort(distances[candidates], kind='stable')
+    return candidates[order[:n_neighbors]]
 
 
 def hjorth_weights(n_channels: int,
