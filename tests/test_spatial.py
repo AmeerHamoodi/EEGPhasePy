@@ -6,6 +6,7 @@ from EEGPhasePy.spatial import (
     apply_spatial_filter,
     hjorth_laplacian,
     hjorth_weights,
+    nearest_neighbors,
 )
 
 CH_NAMES = ['FC5', 'FC1', 'C3', 'CP5', 'CP1', 'Cz']
@@ -53,3 +54,28 @@ def test_apply_spatial_filter_checks_shapes():
         apply_spatial_filter(np.ones((3, 10)), [1, -1])
     with pytest.raises(ValueError, match='data must be a 2D array'):
         apply_spatial_filter(np.ones(10), [1])
+
+
+def test_nearest_neighbors_sorted_and_skips_same_position():
+    positions = [[0, 0, 0], [3, 0, 0], [0, 1, 0], [0, 0, 2], [0, 0, 0],
+                 [0, 0, 5]]
+    np.testing.assert_array_equal(nearest_neighbors(positions, 0, 3),
+                                  [2, 3, 1])
+    # the result does not depend on the unit of the positions
+    np.testing.assert_array_equal(
+        nearest_neighbors(np.array(positions) * 1e-3, 0, 3), [2, 3, 1])
+    np.testing.assert_array_equal(
+        nearest_neighbors(np.array(positions)[:, :2], 0, 2), [2, 1])
+
+
+@pytest.mark.parametrize('args, error, message', [
+    ((np.zeros((3, 3)), 0), ValueError, 'only 0 channels'),
+    ((np.eye(3), 0, 4), ValueError, 'only 2 channels'),
+    ((np.eye(3), 5, 1), ValueError, 'out of range'),
+    ((np.eye(3), 'C3', 1), TypeError, 'center must be an int'),
+    ((np.eye(4), 0, 1), ValueError, '2 or 3 columns'),
+    (([[0, 0, np.nan]], 0, 1), ValueError, 'finite'),
+])
+def test_nearest_neighbors_validation(args, error, message):
+    with pytest.raises(error, match=message):
+        nearest_neighbors(*args)

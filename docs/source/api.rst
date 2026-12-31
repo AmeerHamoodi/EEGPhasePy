@@ -35,6 +35,12 @@ Simulation
     :members:
 
 
+Offline analysis
+------------------
+.. automodule:: EEGPhasePy.offline
+    :members: add_phase_metadata, PhaseMetadataResult
+
+
 Circular statistics
 --------------------
 .. automodule:: EEGPhasePy.stats

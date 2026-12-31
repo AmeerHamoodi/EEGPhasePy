@@ -12,6 +12,11 @@ are always given in degrees, and every method that returns a phase returns degre
 return radians in [0, :math:`2\pi`) when it is ``False``. :py:meth:`~EEGPhasePy.estimators.Estimator.get_phase_from_triggers` can also return
 the half-circle range (-180 to 180) with ``full_circle=False``.
 
+.. warning::
+
+   These methods filter across the triggers. Use them only when the data around each trigger is free of pulse artifact and evoked responses.
+   For TMS-EEG trials with a pulse artifact, see :doc:`offline`.
+
 All of the methods below take the **raw (unfiltered)** EEG and apply the estimator's ``ground_truth_filter`` themselves, so do not filter the data
 beforehand. Triggers must be whole-number sample indices in the range [0, n_samples); negative or out-of-range triggers raise an error instead of
 wrapping around to the end of the recording.

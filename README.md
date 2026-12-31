@@ -18,6 +18,7 @@ EEGPhasePy includes implementations of various EEG phase estimation algorithms �
 - **Parameter optimization** — Bayesian and genetic optimization (via `bayesian-optimization` and `PyGAD`, installed with `pip install "eegphasepy[optimize]"`) over AR order and window edge for PHASTIMATE. Improve accuracy of the AR model on a participant-by-participant basis.
 - **Visualization** — Polar phase histograms, average ± std pre/post-trigger waveforms, and trigger-locked voltage topographies via `matplotlib`.
 - **Pseudo-real-time simulation** — replay a recording through any estimator with realistic packet sizes, latency and inter-stimulus intervals.
+- **Offline phase of open-loop TMS-EEG trials** — add the pre-pulse phase of every trial to the metadata of an `mne.Epochs` object, with an estimate of its accuracy and without leaking the pulse artifact into the phase (installed with `pip install "eegphasepy[mne]"`).
 - **Circular statistics** — resultant vector length (PLV), Rayleigh test, V-test and bootstrap confidence intervals for the phase at the triggers.
 - Supports Python 3.10–3.14.
 
@@ -32,7 +33,7 @@ Full documentation including API reference, usage guides, and examples is availa
 | **Guide**      | [What is EEG phase estimation?](https://eegphasepy.readthedocs.io/en/latest/usage/guide.html) · [Real-time phase estimation](https://eegphasepy.readthedocs.io/en/latest/usage/realtime.html)                                                                                       |
 | **Models**     | [ETP-based phase estimation](https://eegphasepy.readthedocs.io/en/latest/usage/etp.html) · [Autoregressive phase estimation](https://eegphasepy.readthedocs.io/en/latest/usage/ar.html) · [EPN-based phase estimation](https://eegphasepy.readthedocs.io/en/latest/usage/epn.html)  |
 | **Optimizing** | [Bayesian optimization of PHASTIMATE](https://eegphasepy.readthedocs.io/en/latest/usage/bayesian_optimization.html) · [Genetic optimization of PHASTIMATE](https://eegphasepy.readthedocs.io/en/latest/usage/genetic_optimization.html)                                             |
-| **Analysis**   | [Waveform plots](https://eegphasepy.readthedocs.io/en/latest/usage/waveform_plots.html) · [Polar histograms](https://eegphasepy.readthedocs.io/en/latest/usage/polar_histograms.html) · [Phase estimation statistics](https://eegphasepy.readthedocs.io/en/latest/usage/stats.html) |
+| **Analysis**   | [Phase of open-loop TMS-EEG trials](https://eegphasepy.readthedocs.io/en/latest/usage/offline.html) · [Waveform plots](https://eegphasepy.readthedocs.io/en/latest/usage/waveform_plots.html) · [Polar histograms](https://eegphasepy.readthedocs.io/en/latest/usage/polar_histograms.html) · [Phase estimation statistics](https://eegphasepy.readthedocs.io/en/latest/usage/stats.html) |
 | **Examples**   | [Gallery](https://eegphasepy.readthedocs.io/en/latest/gallery_examples/index.html)                                                                                                                                                                                                  |
 | **Reference**  | [API reference](https://eegphasepy.readthedocs.io/en/latest/api.html)                                                                                                                                                                                                               |
 
@@ -46,6 +47,12 @@ PHASTIMATE parameter optimization (Bayesian and genetic) needs two extra depende
 
 ```bash
 pip install "eegphasepy[optimize]"
+```
+
+Adding phase to `mne.Epochs` (`EEGPhasePy.offline`) needs MNE and pandas, installed with:
+
+```bash
+pip install "eegphasepy[mne]"
 ```
 
 ## Quick start

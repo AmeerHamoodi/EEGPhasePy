@@ -638,6 +638,13 @@ class Estimator(abc.ABC):
         '''
         Get the ground-truth phase at each trigger sample
 
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
+
         Parameters
         ----------
         data : array_like (n_samples)
@@ -686,6 +693,13 @@ class Estimator(abc.ABC):
         are dropped. When any are, a warning naming how many is logged
         through the ``EEGPhasePy.estimators.estimator`` logger; pass
         ``return_dropped=True`` to also get the dropped triggers.
+
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
 
         Parameters
         ----------
@@ -766,6 +780,13 @@ class Estimator(abc.ABC):
         '''
         Get the circular mean for phase from trigger samples
 
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
+
         Parameters
         ----------
         data : array_like (n_samples)
@@ -801,6 +822,13 @@ class Estimator(abc.ABC):
         bound as :math:`R` approaches 0. Much of the phase-targeting
         literature reports :math:`R` (the phase-locking value) instead.
 
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
+
         Parameters
         ----------
         data : array_like (n_samples)
@@ -834,6 +862,13 @@ class Estimator(abc.ABC):
         at the same phase). See
         :func:`EEGPhasePy.stats.resultant_vector_length`
 
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
+
         Parameters
         ----------
         data : array_like (n_samples)
@@ -859,6 +894,13 @@ class Estimator(abc.ABC):
         of 50% means that the targeting is completely random. An accuracy
         below 50% means, the triggers tend to occur more often at the opposite
         phase.
+
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
 
         Parameters
         ----------
@@ -893,6 +935,13 @@ class Estimator(abc.ABC):
         '''
         Compute the phase at each trigger and the circular statistics of
         those phases, filtering the data only once.
+
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
 
         Parameters
         -----------
@@ -978,6 +1027,13 @@ class Estimator(abc.ABC):
         Plot mean waveform and standard deviation highlight from a set of
         triggers
 
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
+
         Parameters
         -----------
         data : array_like (n_samples)
@@ -1017,6 +1073,13 @@ class Estimator(abc.ABC):
             matplotlib.figure.Figure:
         '''
         Plot polar histogram from trigger samples and raw EEG data
+
+        .. warning::
+            The recording is filtered across the triggers. Use this only
+            when the data around each trigger is free of pulse artifact and
+            evoked responses, which would otherwise leak into the phase. For
+            open-loop TMS-EEG use
+            :func:`EEGPhasePy.offline.add_phase_metadata`
 
         Parameters
         -----------

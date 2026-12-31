@@ -330,3 +330,44 @@ def test_phastimate_fit_with_method_optimizes():
     assert phastimate.window_edge == result['window_edge']
     assert phastimate.ar_order == result['ar_order']
     assert f"ar_order={result['ar_order']}" in repr(phastimate)
+
+
+def test_phastimate_horizon_zero_matches_reference():
+    phastimate, data = _optimizer_fixture()
+    edge = 20  # 40 ms at 500 Hz
+
+    for start in range(0, 2000, 137):
+        window = data[start:start + 250]
+        # the algorithm as it was before ``horizon`` was added
+        trimmed = signal.filtfilt(
+            phastimate.real_time_filter, 1.0, window)[edge:-edge]
+        forecast = phastimate._ar_forecast(
+            trimmed, phastimate._fit_ar(trimmed), 2 * edge)
+        analytic = signal.hilbert(np.concatenate([trimmed, forecast]))
+        expected = float(np.angle(analytic[-edge], deg=True) % 360)
+
+        assert phastimate.estimate_phase(window) == expected
+        assert phastimate.estimate_phase(window, horizon=0) == expected
+
+
+@pytest.mark.parametrize("horizon", [1, 5, 20, 35, 60])
+def test_phastimate_horizon(horizon):
+    # 20 samples is the edge: horizons on both sides of it must work
+    phastimate, _ = _optimizer_fixture()
+    time_data = np.arange(0, 2, 1 / 500)
+    phases = (360 * 10 * time_data) % 360
+    data = np.cos(np.deg2rad(phases)) + \
+        np.random.default_rng(0).normal(0, 0.05, len(time_data))
+
+    for end in range(300, 900, 83):
+        phase = phastimate.estimate_phase(data[end - 250:end], horizon)
+        error = (phase - phases[end + horizon] + 180) % 360 - 180
+        assert abs(error) < 20
+
+
+def test_phastimate_horizon_validation():
+    phastimate, data = _optimizer_fixture()
+    with pytest.raises(ValueError, match='horizon must be at least 0'):
+        phastimate.estimate_phase(data[:250], horizon=-1)
+    with pytest.raises(TypeError, match='horizon must be an int'):
+        phastimate.estimate_phase(data[:250], horizon=1.5)

@@ -159,6 +159,7 @@ To quantify how well the desired phase was targetted you can use :py:meth:`~EEGP
    :caption: Analysis
    :maxdepth: 3
 
+   usage/offline
    usage/plots
    usage/waveform_plots
    usage/polar_histograms
